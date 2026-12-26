@@ -1,0 +1,11 @@
+namespace icon
+
+test "a drawing becomes a solid PNG of the right size" {
+    let drawing = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#d3203a\"/></svg>"
+    let back = image.decode(png(std.bytes.of_str(drawing), 32)?, image.Caps.default())?
+    assert back.w == 32
+    assert back.h == 32
+    // Red, green, blue, and fully solid: iOS paints see-through parts of an icon black.
+    assert back.pixels[0] == 0xd3
+    assert back.pixels[3] == 255
+}

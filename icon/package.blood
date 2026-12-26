@@ -1,0 +1,10 @@
+/// Turns `web/icon.svg` into the PNG sizes phones and browsers ask for. Runs during the build only.
+Package {
+    name: "icon"
+    version: "0.1.0"
+    entry: "icon.main"
+    deps: [
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "image", source: .Blood }
+    ]
+}
