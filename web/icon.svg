@@ -1,41 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- BloodPanel's icon. icon/main.blood turns it into the PNG sizes phones want.
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <!-- BloodPanel's icon: a rack of three tubes, like the panel itself. Done, under way, not started.
+       icon/main.blood turns it into the PNG sizes phones want. Everything is centered on x = 512.
        Blood's SVG renderer has no blurs, masks or radial gradients, so soft edges are stacked shapes. -->
   <defs>
-    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a1a2c"/><stop offset="0.55" stop-color="#2a0b14"/><stop offset="1" stop-color="#1a050b"/></linearGradient>
-    <linearGradient id="glass"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="0.3" stop-color="#fff" stop-opacity="0.12"/><stop offset="0.75" stop-color="#fff" stop-opacity="0.08"/><stop offset="1" stop-color="#fff" stop-opacity="0.26"/></linearGradient>
-    <linearGradient id="blood"><stop offset="0" stop-color="#b3152d"/><stop offset="0.26" stop-color="#ff4a64"/><stop offset="0.56" stop-color="#e3253f"/><stop offset="1" stop-color="#8c1024"/></linearGradient>
-    <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="#3a0410" stop-opacity="0"/><stop offset="1" stop-color="#3a0410" stop-opacity="0.45"/></linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c1626"/><stop offset="1" stop-color="#23080f"/></linearGradient>
+    <linearGradient id="glass"><stop offset="0" stop-color="#fff" stop-opacity="0.38"/><stop offset="0.25" stop-color="#fff" stop-opacity="0.14"/><stop offset="0.75" stop-color="#fff" stop-opacity="0.10"/><stop offset="1" stop-color="#fff" stop-opacity="0.30"/></linearGradient>
+    <linearGradient id="blood"><stop offset="0" stop-color="#b3152d"/><stop offset="0.28" stop-color="#ff4a64"/><stop offset="0.58" stop-color="#e3253f"/><stop offset="1" stop-color="#8c1024"/></linearGradient>
     <linearGradient id="surface"><stop offset="0" stop-color="#ffb3bc"/><stop offset="0.6" stop-color="#ff7485"/><stop offset="1" stop-color="#e24a60"/></linearGradient>
-    <linearGradient id="cap"><stop offset="0" stop-color="#8a6fc8"/><stop offset="0.22" stop-color="#d9c9fb"/><stop offset="0.5" stop-color="#b096e6"/><stop offset="1" stop-color="#5f4699"/></linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.9"/><stop offset="1" stop-color="#fff" stop-opacity="0.3"/></linearGradient>
+    <linearGradient id="cap"><stop offset="0" stop-color="#b9a19d"/><stop offset="0.28" stop-color="#fffaf8"/><stop offset="0.6" stop-color="#ead8d3"/><stop offset="1" stop-color="#9c827e"/></linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e4e8"/><stop offset="0.45" stop-color="#b9b0b8"/><stop offset="1" stop-color="#7f747e"/></linearGradient>
+    <linearGradient id="post"><stop offset="0" stop-color="#8d828c"/><stop offset="0.4" stop-color="#cfc7ce"/><stop offset="1" stop-color="#6d626c"/></linearGradient>
+    <!-- One tube, 192 wide, drawn from its own top left corner. -->
+    <g id="back"><path d="M0 0H192V494A96 96 0 0 1 0 494Z" fill="#54202f"/></g>
+    <g id="front">
+      <path d="M0 0H192V494A96 96 0 0 1 0 494Z" fill="url(#glass)"/>
+      <path d="M0 0H192V494A96 96 0 0 1 0 494Z" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="10"/>
+      <rect x="30" y="44" width="24" height="450" rx="12" fill="#fff" fill-opacity="0.55"/>
+    </g>
+    <g id="mouth">
+      <ellipse cx="96" cy="0" rx="106" ry="24" fill="#f3dfe0"/>
+      <ellipse cx="96" cy="2" rx="88" ry="15" fill="#4a1a28"/>
+    </g>
   </defs>
   <rect width="1024" height="1024" fill="url(#ground)"/>
-  <g transform="rotate(22 512 512)">
-    <!-- shadow -->
-    <g fill="#0d0206" transform="translate(40 16)">
-      <rect x="322" y="106" width="380" height="840" rx="190" fill-opacity="0.10"/>
-      <rect x="332" y="116" width="360" height="820" rx="180" fill-opacity="0.12"/>
-      <rect x="342" y="126" width="340" height="800" rx="170" fill-opacity="0.14"/>
-      <rect x="352" y="136" width="320" height="780" rx="160" fill-opacity="0.16"/>
-    </g>
-    <!-- glass -->
-    <path d="M352 270H672V760A160 160 0 0 1 352 760Z" fill="#4a1a28"/>
-    <path d="M352 270H672V760A160 160 0 0 1 352 760Z" fill="url(#glass)"/>
-    <!-- blood: the tube leans, but the surface stays level -->
-    <path d="M374 516L650 404V760A138 138 0 0 1 374 760Z" fill="url(#blood)"/>
-    <path d="M374 516L650 404V760A138 138 0 0 1 374 760Z" fill="url(#deep)"/>
-    <ellipse cx="512" cy="460" rx="149" ry="31" transform="rotate(-22 512 460)" fill="url(#surface)"/>
-    <circle cx="574" cy="590" r="22" fill="#ffa3ae" fill-opacity="0.6"/>
-    <circle cx="534" cy="676" r="14" fill="#ffa3ae" fill-opacity="0.5"/>
-    <!-- shine -->
-    <path d="M352 270H672V760A160 160 0 0 1 352 760Z" fill="none" stroke="#fff" stroke-opacity="0.5" stroke-width="12"/>
-    <rect x="402" y="326" width="38" height="430" rx="19" fill="url(#shine)"/>
-    <rect x="626" y="340" width="12" height="400" rx="6" fill="#fff" fill-opacity="0.3"/>
-    <!-- cap -->
-    <rect x="346" y="262" width="332" height="44" rx="14" fill="#1a050b" fill-opacity="0.45"/>
-    <rect x="322" y="106" width="380" height="182" rx="44" fill="url(#cap)"/>
-    <path d="M322 232H702V244A44 44 0 0 1 658 288H366A44 44 0 0 1 322 244Z" fill="#3b2670" fill-opacity="0.3"/>
-    <rect x="356" y="122" width="312" height="26" rx="13" fill="#fff" fill-opacity="0.42"/>
+
+  <!-- shadow on the bench -->
+  <g fill="#0d0206">
+    <ellipse cx="512" cy="884" rx="430" ry="34" fill-opacity="0.18"/>
+    <ellipse cx="512" cy="882" rx="410" ry="24" fill-opacity="0.24"/>
   </g>
+
+  <!-- the back of the stand -->
+  <rect x="104" y="400" width="44" height="440" fill="url(#post)"/>
+  <rect x="876" y="400" width="44" height="440" fill="url(#post)"/>
+
+  <!-- 1: filled and capped -->
+  <g transform="translate(172 226)">
+    <use xlink:href="#back"/>
+    <path d="M14 70H178V494A82 82 0 0 1 14 494Z" fill="url(#blood)"/>
+    <use xlink:href="#front"/>
+    <rect x="-14" y="-84" width="220" height="128" rx="30" fill="url(#cap)"/>
+    <rect x="-14" y="14" width="220" height="30" rx="15" fill="#4a1a28" fill-opacity="0.22"/>
+  </g>
+
+  <!-- 2: partly filled, open -->
+  <g transform="translate(416 226)">
+    <use xlink:href="#back"/>
+    <path d="M14 330H178V494A82 82 0 0 1 14 494Z" fill="url(#blood)"/>
+    <ellipse cx="96" cy="330" rx="82" ry="16" fill="url(#surface)"/>
+    <use xlink:href="#front"/>
+    <use xlink:href="#mouth"/>
+  </g>
+
+  <!-- 3: empty, open -->
+  <g transform="translate(660 226)">
+    <use xlink:href="#back"/>
+    <use xlink:href="#front"/>
+    <use xlink:href="#mouth"/>
+  </g>
+
+  <!-- the front of the stand: the rail that holds the tubes, and the base they rest in -->
+  <rect x="84" y="396" width="856" height="66" rx="20" fill="url(#steel)"/>
+  <rect x="104" y="402" width="816" height="10" rx="5" fill="#fff" fill-opacity="0.6"/>
+  <rect x="84" y="796" width="856" height="86" rx="26" fill="url(#steel)"/>
+  <rect x="108" y="803" width="808" height="12" rx="6" fill="#fff" fill-opacity="0.6"/>
 </svg>
