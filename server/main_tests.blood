@@ -1,16 +1,68 @@
 namespace server
 
-test "the page, the health check and unknown files get the right answers" {
-    provide { std.sys.MemFs, std.sys.Env.Test, Site } {
-        std.sys.Fs.make_dir_all("web")?
-        std.sys.write_text("web/index.html", "<h1>BloodPanel</h1>")?
-        std.sys.write_text("web/secret.txt", "no")?
+const DONE: str = "{\"run_id\":\"7\",\"started_at\":\"2026-01-02\",\"status\":\"complete\",\"kind\":\"tv\",\"target\":\"/incoming/tv/A\",\"log_file\":\"/logs/p.log\",\"step_log_files\":{\"promote\":\"/logs/../../etc/passwd\"}}"
+
+priv fn seed() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for dir in ["web", "/logs/runs", "/incoming/tv/A/.hidden", "/staging", "/library"] { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.write_text("web/index.html", "<h1>BloodPanel</h1>")?
+    std.sys.write_text("web/secret.txt", "no")?
+    std.sys.write_text("/logs/runs/7.json", DONE)?
+    std.sys.write_text("/logs/p.log", "one\ntwo\nhalf a li")?
+    std.sys.write_text("/incoming/tv/A/e1.MKV", "x")?
+    std.sys.write_text("/incoming/tv/A/._e1.mkv", "x")?
+    std.sys.write_text("/incoming/tv/A/.hidden/e2.mkv", "x")?
+}
+
+test "pages, unknown files and unknown runs get the right answers" {
+    let shelf = std.sync.Shared.new_mutex<Store>(Store {})
+    defer std.sync.Shared.release_mutex(move shelf)
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Live, Site(shelf) } {
+        seed()?
         let home = http.call(.Get, "/")
         assert home.status == 200
         assert home.content_type == "text/html; charset=utf-8"
-        assert http.call(.Get, "/api/health").status == 200
-        assert http.call(.Get, "/secret.txt").status == 404
-        assert http.call(.Get, "/surface.wasm").status == 404
-        assert http.call(.Get, "/..%2fsecret.txt").status == 404
+        for bad in ["/secret.txt", "/surface.wasm", "/..%2fsecret.txt", "/api/log/8/pipeline", "/api/log/7/nope", "/api/log/..%2f7/pipeline"] {
+            assert http.call(.Get, bad).status == 404
+        }
+        // A manifest that points outside the log folder still can't: only the file name is used.
+        assert http.call(.Get, "/api/log/7/promote").body.len() == 0
+        assert http.call(.Get, "/api/panel").status == 200
+    }
+}
+
+test "a manifest caught halfway through a write keeps its last good version" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        seed()?
+        let s = Store {}
+        assert s.rescan("/logs/runs")
+        std.sys.write_text("/logs/runs/7.json", "{\"run_id\":\"7\",\"sta")?
+        assert !s.rescan("/logs/runs")
+        assert s.known.len() == 1
+        std.sys.Fs.remove("/logs/runs/7.json")?
+        assert s.rescan("/logs/runs")
+        assert s.known.len() == 0
+    }
+}
+
+test "a log is sent in whole lines and picks up where it left off" {
+    provide { std.sys.MemFs } {
+        seed()?
+        let a = read_log("/logs/p.log", .None)?
+        assert std.text.from_utf8_slice(a.bytes)? == "one\ntwo\n"
+        assert a.next == 8
+        std.sys.write_text("/logs/p.log", "one\ntwo\nhalf a line\n")?
+        let b = read_log("/logs/p.log", .Some(a.next))?
+        assert std.text.from_utf8_slice(b.bytes)? == "half a line\n"
+        // A replaced, shorter log starts over.
+        std.sys.write_text("/logs/p.log", "new\n")?
+        assert read_log("/logs/p.log", .Some(b.next))?.next == 4
+    }
+}
+
+test "counting videos skips hidden files and ignores case" {
+    provide { std.sys.MemFs } {
+        seed()?
+        assert count_videos("/incoming") == 1
+        assert count_videos("/nowhere") == 0
     }
 }

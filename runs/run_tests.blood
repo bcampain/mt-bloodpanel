@@ -1,0 +1,44 @@
+namespace runs
+
+priv fn parse(text: str) -> Run fails { std.json.Bad } { Run.from_manifest(std.json.decode<Manifest>(text)?) }
+
+test "a run that finished with failed files is abnormal, not stable" {
+    let r = parse("""
+        {"run_id":"1","status":"complete","kind":"tv","target":"/incoming/tv/Show/","steps_planned":["handbrake","promote"],
+        "steps":[{"name":"handbrake","status":"failed","file_progress":{"total_files":12,"processed_files":12,"failed_files":2,
+        "files":[{"input_path":"/a/x.mkv","status":"failed"},{"input_path":"/a/y.mkv","status":"complete"}]}},{"name":"promote","status":"complete"}]}
+        """)?
+    assert r.verdict() == .Abnormal
+    assert r.title == "Show"
+    assert r.fact() == "Finished, but 2 of 12 files failed"
+    assert r.failed_files.len() == 1 && r.failed_files[0] == "x.mkv"
+    // mt refuses to resume a complete run, so we must not offer it.
+    assert r.retry == ""
+}
+
+test "the retry command survives spaces, apostrophes and dollar signs" {
+    assert shell_quote("/incoming/tv/Fallout") == "/incoming/tv/Fallout"
+    assert shell_quote("Schitt's Creek") == "'Schitt'\\''s Creek'"
+    assert shell_quote("$$HOME") == "'$$HOME'"
+    let r = parse("""
+        {"run_id":"031626090230","status":"cancelled","kind":"tv","target":"/incoming/tv/Black Mirror","steps_planned":["promote"],"steps":[{"name":"promote","status":"cancelled"}]}
+        """)?
+    assert r.retry == "docker compose run media-tools mt pipeline '/incoming/tv/Black Mirror' --resume-from 031626090230 --step promote"
+    assert r.fact() == "Cancelled during Promote"
+}
+
+test "a run of the whole movies folder is named after its only file" {
+    let r = parse("""
+        {"run_id":"1","status":"complete","kind":"movies","target":"/incoming/movies/","steps_planned":["handbrake"],
+        "steps":[{"name":"handbrake","status":"complete","file_progress":{"total_files":1,"processed_files":1,"files":[{"input_path":"/incoming/movies/Her (2013).mkv","status":"complete"}]}}]}
+        """)?
+    assert r.title == "Her (2013)"
+    assert r.verdict() == .Stable
+}
+
+test "the oldest manifests, without file counts, still read well" {
+    let r = parse("""
+        {"run_id":"1","status":"running","kind":"tv","target":"/incoming/tv/A","completed_at":null,"steps_planned":["handbrake"],"steps":[{"name":"handbrake","status":"running"}],"new_key":[1]}
+        """)?
+    assert r.fact() == "HandBrake is running"
+}

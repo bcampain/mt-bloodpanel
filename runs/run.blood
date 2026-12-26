@@ -1,0 +1,189 @@
+/// A run boiled down to what the screen shows. A manifest can be 370 KB; this is a few hundred bytes.
+namespace runs
+
+/// How many failed files we name. The count is always exact.
+const NAMED_FAILURES: u64 = 5
+
+/// The diagnosis. A run can be `complete` in the manifest and still have failed files.
+@derive(Copy, Eq, Show)
+pub enum Verdict { Running, Stable, Abnormal, Critical, Cancelled }
+
+@derive(std.Json)
+pub struct Step {
+    pub name: str
+    pub status: str
+    pub total: u64 = 0
+    /// Finished one way or another, failures included.
+    pub done: u64 = 0
+    pub failed: u64 = 0
+    pub current: str = ""
+}
+
+@derive(std.Json)
+pub struct Run {
+    pub id: str
+    pub title: str
+    pub kind: str
+    pub status: str
+    pub started_at: str
+    pub completed_at: str = ""
+    pub steps: Vec<Step>
+    pub failed_files: Vec<str> = []
+    pub inherited: u64 = 0
+    pub resumed_from: str = ""
+    /// The command that picks this run up again, or "" when `mt` can't resume it.
+    pub retry: str = ""
+    /// Filled in by the browser, which knows your time zone: "2:14 PM" and "1h 21m".
+    pub when: str = ""
+    pub took: str = ""
+}
+
+/// How many files each media folder holds.
+@derive(std.Json, Copy, Eq)
+pub struct Counts { pub incoming: u64 = 0, pub staging: u64 = 0, pub library: u64 = 0 }
+
+/// The whole answer of `GET /api/panel`. Newest run first.
+@derive(std.Json)
+pub struct Panel { pub counts: Counts, pub runs: Vec<Run> }
+
+pub fn Run.from_manifest(m: Manifest) -> Run {
+    let steps: Vec<Step> = []
+    let failed_files: Vec<str> = []
+    let inherited: u64 = 0
+    for name in m.steps_planned {
+        let step = Step { name: name.clone(), status: "pending" }
+        for s in m.steps {
+            if s.name != name { continue }
+            step.status = s.status.clone()
+            if s.file_progress is .Some(p) {
+                step.total = p.total_files
+                step.done = std.num.min(p.processed_files, p.total_files)
+                step.failed = p.failed_files
+                step.current = text_or_empty(p.current_file)
+                inherited = std.num.max(inherited, p.inherited_files)
+                for f in p.files {
+                    if f.status == "failed" && failed_files.len() < NAMED_FAILURES { failed_files.push(base_name(f.input_path)) }
+                }
+            }
+        }
+        steps.push(move step)
+    }
+    Run {
+        id: m.run_id.clone(), title: title_of(m), kind: m.kind.clone(), status: m.status.clone()
+        started_at: m.started_at.clone(), completed_at: text_or_empty(m.completed_at), steps, failed_files, inherited
+        resumed_from: text_or_empty(m.resumed_from_run_id), retry: retry_command(m)
+    }
+}
+
+pub fn Run.verdict(r: Run) -> Verdict {
+    if r.status == "failed" { return .Critical }
+    if r.status == "cancelled" { return .Cancelled }
+    if r.status == "running" { return .Running }
+    for s in r.steps { if s.failed > 0 || s.status == "failed" { return .Abnormal } }
+    .Stable
+}
+
+pub fn Run.failures(r: Run) -> u64 {
+    let n: u64 = 0
+    for s in r.steps { n += s.failed }
+    n
+}
+
+/// The most files any step handled. Zero for the oldest manifests, which didn't count them.
+pub fn Run.files(r: Run) -> u64 {
+    let n: u64 = 0
+    for s in r.steps { n = std.num.max(n, s.total) }
+    n
+}
+
+pub fn Verdict.headline(v: Verdict) -> str {
+    match v {
+        .Running => "Drawing Blood"
+        .Stable => "Vitals Stable"
+        .Abnormal => "Abnormal Results"
+        .Critical => "Critical Condition"
+        .Cancelled => "Left Against Medical Advice"
+    }
+}
+
+/// The plain fact under the joke. It must make sense to someone who doesn't get the joke.
+pub fn Run.fact(r: Run) -> str {
+    let (n, bad) = (r.files(), r.failures())
+    match r.verdict() {
+        .Running => {
+            for s in r.steps {
+                if s.status != "running" { continue }
+                if s.total == 0 { return "${step_name(s.name)} is running" }
+                let file = std.num.min(s.done + 1, s.total)
+                return "${step_name(s.name)}, file $file of ${s.total}"
+            }
+            "Between steps"
+        }
+        .Stable => if n == 0 { "Finished" } else { "Finished, $n of $n ${files(n)}" }
+        .Abnormal => if bad > 0 { "Finished, but $bad of $n ${files(n)} failed" } else { "Finished, but ${blamed(r, "failed")} reported a problem" }
+        .Critical => if bad > 0 { "${blamed(r, "failed")} failed on $bad of $n ${files(n)}" } else { "${blamed(r, "failed")} failed" }
+        .Cancelled => "Cancelled during ${blamed(r, "cancelled")}"
+    }
+}
+
+pub fn step_name(s: str) -> str {
+    match s { "handbrake" => "HandBrake", "normalize" => "Normalize", "promote" => "Promote", _ => s.clone() }
+}
+
+pub fn files(n: u64) -> str { if n == 1 { "file" } else { "files" } }
+
+priv fn text_or_empty(o: Option<str>) -> str { if o is .Some(s) { s.clone() } else { "" } }
+
+priv fn blamed(r: Run, status: str) -> str {
+    for s in r.steps { if s.status == status { return step_name(s.name) } }
+    "the pipeline"
+}
+
+pub fn base_name(path: str) -> str {
+    let last = ""
+    for part in path.split("/") { if !part.is_empty() { last = part.clone() } }
+    last
+}
+
+/// "/incoming/tv/The Simpsons" is "The Simpsons". A run of the whole movies or clips folder is
+/// named after its file when there's only one, and otherwise "Movies" or "Clips".
+priv fn title_of(m: Manifest) -> str {
+    let name = base_name(m.target)
+    if m.target_mode == "file" { return without_extension(name) }
+    if name == m.kind {
+        for s in m.steps {
+            if s.file_progress is .Some(p) { if p.files.len() == 1 { return without_extension(base_name(p.files[0].input_path)) } }
+        }
+        return match name { "movies" => "Movies", "clips" => "Clips", "tv" => "TV", _ => name }
+    }
+    name
+}
+
+priv fn without_extension(name: str) -> str {
+    for ext in [".norm.mp4", ".mkv", ".mp4", ".m4v", ".avi", ".mov"] {
+        if name.len() > ext.len() && name.ends_with(ext) { return name[0..name.len() - ext.len()].clone() }
+    }
+    name.clone()
+}
+
+/// `mt` resumes only failed and cancelled runs (see RunResumeService in media-tools). A run that
+/// skipped steps gets the same `--step` and `--until` again.
+priv fn retry_command(m: Manifest) -> str {
+    if m.status != "failed" && m.status != "cancelled" { return "" }
+    let cmd = "docker compose run media-tools mt pipeline ${shell_quote(m.target)} --resume-from ${shell_quote(m.run_id)}"
+    let n = m.steps_planned.len()
+    if n > 0 && m.steps_planned[0] != "handbrake" { cmd.push(" --step ${shell_quote(m.steps_planned[0])}") }
+    if n > 0 && m.steps_planned[n - 1] != "promote" { cmd.push(" --until ${shell_quote(m.steps_planned[n - 1])}") }
+    cmd
+}
+
+/// Quotes a word for the shell, so a title with a space, `$` or apostrophe is still one argument.
+pub fn shell_quote(s: str) -> str {
+    let plain = !s.is_empty()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.'
+        if !ok { plain = false }
+    }
+    if plain { s.clone() } else { "'${s.replace("'", "'\\''")}'" }
+}

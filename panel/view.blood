@@ -1,4 +1,4 @@
-/// The "Drawing Blood" screen: state, messages and drawing.
+/// The BloodPanel screen: state, messages and drawing.
 ///
 /// This is the Elm / MVU pattern: `draw` turns the state into a picture, a tap sends a `Msg`,
 /// and `on` is the only place that changes the state. Nothing here knows about browsers.
@@ -9,44 +9,152 @@ namespace panel
 pub enum Msg {
     /// One frame of the heartbeat.
     Beat
-    /// A tap on a tube.
+    /// The browser delivered new data.
+    Refreshed
+    /// A tap on a tube, which also picks the log to read.
     Pick(u64)
-    /// Sample data only: finish one more file.
-    NextFile
+    /// A tap on a run in the chart, by its place in the full list.
+    Open(u64)
+    /// Back to following the newest run.
+    Latest
+    /// A filter: 0 all, 1 TV, 2 movies, 3 clips.
+    Kind(u64)
+    /// Only the runs that had a problem, or all of them again.
+    Trouble
+    /// Show more of the chart.
+    More
 }
 
-/// Sample data. The real panel will fill this from the run manifest.
-@derive(Copy)
 pub struct Model {
-    done: [u64; 3] = [12u64, 6u64, 0u64]
-    total: u64 = 12u64
-    picked: u64 = 1u64
-    phase: u64 = 0u64
+    data: runs.Panel = runs.Panel { counts: runs.Counts {}, runs: [] }
+    loaded: bool = false
+    /// The id of the run you opened. `None` follows the newest one.
+    viewing: Option<str> = .None
+    picked: Option<u64> = .None
+    kind: u64 = 0
+    trouble: bool = false
+    shown: u64 = PAGE
+    /// How much room the browser needs for the retry card and the log, which are HTML.
+    slot: f32 = 0.0
+    phase: u64 = 0
+    beating: bool = false
+    /// The device asks for less motion.
+    still: bool = false
 }
 
-const STEPS: [str; 3] = ["HandBrake", "Normalize", "Promote"]
-const CAPS: [u32; 3] = [0xbda6ecu32, 0x86c5eau32, 0xecc25cu32]
+const PAGE: u64 = 8
+const KINDS: [str; 4] = ["", "tv", "movies", "clips"]
+const CHIP_UNITS: [f32; 5] = [4.0, 4.0, 6.0, 5.5, 6.5]
+const FILTERS: [str; 4] = ["All", "TV", "Movies", "Clips"]
 
-const GROUND: u32 = 0x2a0b14u32
-const GLASS: u32 = 0x3d1420u32
 const BLOOD: u32 = 0xd3203au32
 const FRESH: u32 = 0xff5c70u32
-const BONE: u32 = 0xfbeee9u32
-const MUTED: u32 = 0xdfb3b5u32
-const RIM: u32 = 0xb9868cu32
-const PALE: u32 = 0xf4e3dfu32
+
+/// The colors of a screen. A failed run drains the whole panel.
+@derive(Copy)
+struct Palette { ground: u32, glass: u32, card: u32, picked: u32, ink: u32, soft: u32, muted: u32, rim: u32, trace: u32, failed: u32, bad_card: u32, bad_ink: u32, bad_soft: u32 }
+
+const WELL: Palette = Palette {
+    ground: 0x2a0b14u32, glass: 0x3d1420u32, card: 0x351019u32, picked: 0x55202fu32, ink: 0xfbeee9u32, soft: 0xf0cfcfu32, muted: 0xdfb3b5u32
+    rim: 0xb9868cu32, trace: 0x7a2738u32, failed: 0xf4e3dfu32, bad_card: 0xf4e3dfu32, bad_ink: 0x2a0b14u32, bad_soft: 0xa3142bu32
+}
+const PALE: Palette = Palette {
+    ground: 0xf4e3dfu32, glass: 0xfff8f6u32, card: 0xfff8f6u32, picked: 0xffffffu32, ink: 0x2a0b14u32, soft: 0x5a2934u32, muted: 0x74414bu32
+    rim: 0xa98388u32, trace: 0xcfa9abu32, failed: 0x4a1a26u32, bad_card: 0xe6c5c3u32, bad_ink: 0x2a0b14u32, bad_soft: 0x8c1024u32
+}
 
 /// Frames in one trip of the heartbeat, and the time between them.
 const BEAT_FRAMES: u64 = 72u64
 const BEAT_EVERY: std.time.Duration = std.time.Duration { ns: 33_000_000i64 }
 
-/// iPad and desktop put the history beside the tubes from this width up.
+/// iPad and desktop put the chart beside the run from this width up.
 const WIDE: f32 = 700.0
+const GAP: f32 = 56.0
 
-/// The step being worked on: the first that isn't finished. 3 when the run is over.
-pub fn Model.current(s: Model) -> u64 {
-    for i in 0..3u64 { if s.done[i] < s.total { return i } }
-    3u64
+// Heights that `run_height` and `chart_height` add up. The browser needs the total, because the
+// page scrolls the canvas instead of the canvas scrolling itself.
+const HEAD_H: f32 = 44.0
+const WORDS_H: f32 = 168.0
+const HEART_H: f32 = 72.0
+const LABELS_H: f32 = 92.0
+const HINT_H: f32 = 44.0
+const FILE_H: f32 = 26.0
+const ROW_H: f32 = 68.0
+const ROW_GAP: f32 = 6.0
+const CHART_TOP: f32 = 206.0
+const MORE_H: f32 = 60.0
+const TOP: f32 = 20.0
+const BOTTOM: f32 = 28.0
+
+/// The place of the run on screen, in the newest-first list.
+pub fn Model.at(s: Model) -> Option<u64> {
+    if s.viewing is .Some(id) {
+        for i in 0..s.data.runs.len() { if s.data.runs[i].id == id { return .Some(i) } }
+    }
+    if s.data.runs.is_empty() { .None } else { .Some(0) }
+}
+
+/// The step whose log is open: your pick, or else the one that needs attention, or else the last.
+pub fn Model.step(s: Model) -> u64 {
+    let .Some(i) = s.at() else { return 0 }
+    let n = s.data.runs[i].steps.len()
+    if s.picked is .Some(p) { if p < n { return p } }
+    for want in ["failed", "running", "cancelled"] {
+        for k in 0..n { if s.data.runs[i].steps[k].status == want { return k } }
+    }
+    if n == 0 { 0 } else { n - 1 }
+}
+
+pub fn Model.live(s: Model) -> bool {
+    if s.at() is .Some(i) { s.data.runs[i].verdict() == .Running } else { false }
+}
+
+/// Whether a run passes the filters.
+fn Model.wants(s: Model, i: u64) -> bool {
+    if s.kind > 0 && s.data.runs[i].kind != KINDS[s.kind] { return false }
+    if !s.trouble { return true }
+    let v = s.data.runs[i].verdict()
+    v == .Abnormal || v == .Critical || v == .Cancelled
+}
+
+/// The chart's rows as places in the full list, and how many there are without the "more" limit.
+pub fn Model.rows(s: Model) -> (Vec<u64>, u64) {
+    let out: Vec<u64> = []
+    let all: u64 = 0
+    for i in 0..s.data.runs.len() {
+        if !s.wants(i) { continue }
+        all += 1
+        if out.len() < s.shown { out.push(i) }
+    }
+    (move out, all)
+}
+
+priv fn tube_height(width: f32) -> f32 { if width >= WIDE { 300.0 } else { 252.0 } }
+
+/// The width of the run column, which the slot shares.
+pub fn slot_width(width: f32) -> f32 { if width >= WIDE { (width - 96.0 - GAP) * 0.56 } else { width - 48.0 } }
+
+/// The failed files that are named, plus a heading and a line for the rest.
+priv fn failures_height(r: runs.Run) -> f32 {
+    let n = r.failed_files.len()
+    if n == 0 { return 0.0 }
+    let extra: u64 = if r.failures() > n { 1 } else { 0 }
+    44.0 + (n + extra).to_f32() * FILE_H
+}
+
+/// Where the browser puts the retry card and the log.
+pub fn Model.slot_top(s: Model, width: f32) -> f32 {
+    let base = TOP + HEAD_H + WORDS_H + HEART_H + tube_height(width) + LABELS_H + HINT_H
+    if s.at() is .Some(i) { base + failures_height(s.data.runs[i]) } else { base }
+}
+
+/// How tall the whole canvas has to be.
+pub fn Model.height(s: Model, width: f32) -> f32 {
+    let (rows, all) = s.rows()
+    let n = std.num.max(rows.len(), 1)
+    let chart = CHART_TOP + n.to_f32() * (ROW_H + ROW_GAP) + if all > rows.len() { MORE_H } else { 0.0 }
+    let left = s.slot_top(width) + s.slot
+    if width >= WIDE { std.num.max<f32>(left, TOP + HEAD_H + chart) + BOTTOM } else { left + 32.0 + chart + BOTTOM }
 }
 
 impl ui.App<Msg> for Model {
@@ -55,62 +163,82 @@ impl ui.App<Msg> for Model {
     fn on(mut s: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         match msg {
             .Beat => {
+                s.beating = false
                 s.phase = (s.phase + 1u64) % BEAT_FRAMES
-                // The heart stops when the run does, and so does the redrawing.
-                if s.current() < 3u64 { cmds.after(BEAT_EVERY, .Beat) }
             }
-            .Pick(i) => s.picked = i
-            .NextFile => {
-                let at = s.current()
-                if at < 3u64 {
-                    s.done[at] += 1
-                    s.picked = at
-                }
+            .Refreshed => {}
+            .Pick(i) => s.picked = .Some(i)
+            .Open(i) => if i < s.data.runs.len() {
+                s.viewing = .Some(s.data.runs[i].id.clone())
+                s.picked = .None
             }
+            .Latest => {
+                s.viewing = .None
+                s.picked = .None
+            }
+            .Kind(k) => {
+                s.kind = k
+                s.shown = PAGE
+            }
+            .Trouble => {
+                s.trouble = !s.trouble
+                s.shown = PAGE
+            }
+            .More => s.shown += 16
+        }
+        // The heart beats only while a live run is on screen, and so does the redrawing.
+        if s.live() && !s.beating && !s.still {
+            s.beating = true
+            cmds.after(BEAT_EVERY, .Beat)
         }
     }
 }
 
 priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
-priv fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32) {
-    v.text(key, words, v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(ink)), transition: .Snap }))
-}
-
 /// Text in a box of its own width. The browser's font can run a little wider than Blood's estimate,
 /// so text that hugs its own width can lose its last pixel. A box with room to spare can't.
-priv fn boxed(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32, w: ui.Sizing, align: ui.TextAlign) {
+priv fn boxed(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32, w: ui.Sizing, h: f32, align: ui.TextAlign) {
     let st = v.style(ui.Style { font: ui.Font.aligned(size, face, align), color: .Some(rgb(ink)), transition: .Snap })
-    v.text_box(key, words, w, .Fixed(size * 1.35), st)
+    v.text_box(key, words, w, .Fixed(h), st)
 }
 
-priv fn centered(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32) {
-    boxed(mut v, key, words, size, face, ink, .Fill, .Center)
+/// Shortens a long title to about `width`, on a whole character.
+pub fn fit(words: str, size: f32, width: f32) -> str {
+    let room = std.num.max((width / (size * 0.57)).to_u64(), 4)
+    if words.len() <= room { return words.clone() }
+    "${words[0..words.floor_char_boundary(room - 1)]}…"
 }
 
 priv fn screen(s: Model, mut v: ui.View<Msg>) {
     let width = v.width()
     let wide = width >= WIDE
     let side: f32 = if wide { 48.0 } else { 24.0 }
-    let page = v.style(ui.Style { bg: .Some(rgb(GROUND)), pad: ui.Insets { left: side, right: side, top: 20.0, bottom: 28.0 } })
+    let p = if s.drained() { PALE } else { WELL }
+    let page = v.style(ui.Style { bg: .Some(rgb(p.ground)), pad: ui.Insets { left: side, right: side, top: TOP, bottom: BOTTOM } })
     v.col("page", ui.Box { h: .Fill, style: page }) { mut v =>
-        header(mut v)
+        header(mut v, s, p)
+        let left = slot_width(width)
+        let below = s.slot_top(width) - TOP - HEAD_H + s.slot
         if wide {
-            let left = (width - side * 2.0 - 56.0) * 0.56
-            v.row("cols", ui.Box { gap: 56.0 }) { mut v =>
-                v.col("run", ui.Box { w: .Fixed(left) }) { mut v => run(mut v, s, left, 300.0) }
-                v.col("past", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v => chart(mut v) }
+            v.row("cols", ui.Box { gap: GAP }) { mut v =>
+                v.col("run", ui.Box { w: .Fixed(left) }) { mut v => run(mut v, s, p, left, tube_height(width)) }
+                v.col("past", ui.Box {}) { mut v => chart(mut v, s, p, width - side * 2.0 - left - GAP) }
             }
         } else {
-            let inner = width - side * 2.0
-            v.col("run", ui.Box {}) { mut v => run(mut v, s, inner, 252.0) }
-            v.col("past", ui.Box { pad: ui.Insets { top: 36.0 } }) { mut v => chart(mut v) }
+            v.col("run", ui.Box { h: .Fixed(below + 32.0) }) { mut v => run(mut v, s, p, left, tube_height(width)) }
+            v.col("past", ui.Box {}) { mut v => chart(mut v, s, p, left) }
         }
     }
 }
 
-priv fn header(mut v: ui.View<Msg>) {
-    v.row("head", ui.Box { h: .Fixed(44.0), align: .Center, gap: 9.0 }) { mut v =>
+/// Whether the run on screen failed.
+pub fn Model.drained(s: Model) -> bool {
+    if s.at() is .Some(i) { s.data.runs[i].verdict() == .Critical } else { false }
+}
+
+priv fn header(mut v: ui.View<Msg>, s: Model, p: Palette) {
+    v.row("head", ui.Box { h: .Fixed(HEAD_H), align: .Center, gap: 9.0 }) { mut v =>
         v.canvas_static("drop", ui.Size { w: 16.0, h: 22.0 }) { mut c =>
             // A drop is a round belly with a neck that narrows to a point.
             for i in 0..22u64 {
@@ -122,58 +250,90 @@ priv fn header(mut v: ui.View<Msg>) {
                 c.line(ui.canvas.Pt.new(8.0 - half, y), ui.canvas.Pt.new(8.0 + half, y), ui.canvas.StrokeStyle { width: 1.3, ink: rgb(0xe0263fu32) })
             }
         }
-        text(mut v, "name", "BloodPanel", 17.0, ui.FACE_SEMIBOLD, BONE)
-        v.space()
-        boxed(mut v, "sample", "Sample data", 15.0, ui.FACE_REGULAR, MUTED, .Fixed(110.0), .Right)
+        boxed(mut v, "name", "BloodPanel", 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 24.0, .Left)
+        if s.viewing.is_some() {
+            let st = v.style(ui.Style { bg: .Some(rgb(p.card)), color: .Some(rgb(p.ink)), corners: .Capsule, font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Center) })
+            v.button_box("latest", "Latest run", .Fixed(112.0), .Fixed(38.0), st, .Latest)
+        }
     }
 }
 
-/// The run in progress: headline, heartbeat, tubes and the sample button.
-priv fn run(mut v: ui.View<Msg>, s: Model, width: f32, tube_h: f32) {
-    let at = s.current()
-    let live = at < 3u64
-    v.col("words", ui.Box { gap: 6.0, pad: ui.Insets { top: 16.0 } }) { mut v =>
-        boxed(mut v, "title", if live { "Drawing Blood" } else { "Vitals Stable" }, 44.0, ui.FACE_BOLD, BONE, .Fill, .Left)
+/// The run on screen: the verdict, the plain fact, the heartbeat and the tubes.
+priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) {
+    let .Some(at) = s.at() else {
+        let (title, line) = if s.loaded { ("No patients yet", "Runs appear here once mt has started one.") } else { ("Taking a sample", "Reading your runs") }
+        v.col("empty", ui.Box { pad: ui.Insets { top: 16.0 } }) { mut v =>
+            boxed(mut v, "title", title, 40.0, ui.FACE_BOLD, p.ink, .Fill, 56.0, .Left)
+            boxed(mut v, "line", line, 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)
+        }
+        return
+    }
+    let r = s.data.runs[at]
+    let verdict = r.verdict()
+    let live = verdict == .Running
+    v.col("words", ui.Box { h: .Fixed(WORDS_H), pad: ui.Insets { top: 14.0 } }) { mut v =>
+        let title = verdict.headline()
+        // The longest verdict needs a smaller size to stay on one line.
+        let size = std.num.clamp<f32>(width / (title.len().to_f32() * 0.54), 22.0, 44.0)
+        boxed(mut v, "title", title, size, ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
         v.describe_heading()
-        boxed(mut v, "show", "American Horror Story", 17.0, ui.FACE_REGULAR, 0xf0cfcfu32, .Fill, .Left)
-        let line = if live { "${STEPS[at]}, file ${s.done[at] + 1u64} of ${s.total}" } else { "All ${s.total} files are in your library" }
-        boxed(mut v, "line", line, 17.0, ui.FACE_REGULAR, 0xf0cfcfu32, .Fill, .Left)
+        boxed(mut v, "show", fit(r.title, 19.0, width), 19.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 28.0, .Left)
+        boxed(mut v, "fact", r.fact(), 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)
+        boxed(mut v, "when", fit(timing(r), 15.0, width), 15.0, ui.FACE_REGULAR, p.muted, .Fill, 24.0, .Left)
     }
-    v.canvas("heart", ui.Size { w: width, h: 72.0 }) { mut c, _t => heartbeat(mut c, width, s.phase, live) }
+    v.canvas("heart", ui.Size { w: width, h: HEART_H }) { mut c, _t => heartbeat(mut c, width, s.phase, live, p) }
     v.row("tubes", ui.Box { gap: 12.0 }) { mut v =>
-        for i in 0..3u64 { tube(mut v, s, i, tube_h) }
+        for i in 0..r.steps.len() { tube(mut v, r.steps[i], i, s.step() == i, live, tube_h, p) }
     }
-    v.row("detail", ui.Box { h: .Fixed(58.0), align: .Center }) { mut v =>
-        boxed(mut v, "t", detail(s), 15.0, ui.FACE_REGULAR, MUTED, .Fill, .Left)
+    v.row("hint", ui.Box { h: .Fixed(HINT_H), align: .Center }) { mut v =>
+        boxed(mut v, "t", fit(hint(r, s.step()), 15.0, width), 15.0, ui.FACE_REGULAR, p.muted, .Fill, 22.0, .Left)
     }
-    let st = v.style(ui.Style {
-        corners: .Rounded, radius: 12.0, bg: .Some(rgb(BONE)), pressed_bg: .Some(rgb(0xe6cfcau32)), color: .Some(rgb(GROUND))
-        font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center)
-    })
-    v.button_box("next", if live { "Finish the next file" } else { "Run complete" }, .Fill, .Fixed(52.0), st, .NextFile)
+    if !r.failed_files.is_empty() { failures(mut v, r, p, width) }
 }
 
-/// The sentence under the tubes, about the one you tapped.
-pub fn detail(s: Model) -> str {
-    let i = s.picked
-    let n = s.done[i]
-    if n == s.total { "${STEPS[i]} finished all ${s.total} files." }
-    else if i == s.current() { "${STEPS[i]} has ${s.total - n} files to go." }
-    else { "${STEPS[i]} is waiting for its turn." }
+/// When it ran and how long it took. The browser supplies both, in your time zone.
+priv fn timing(r: runs.Run) -> str {
+    let line = if r.verdict() == .Running { "Started ${r.when}, running for ${r.took}" } else if r.took.is_empty() { r.when.clone() } else { "${r.when}, ${r.took}" }
+    if !r.resumed_from.is_empty() { line.push(if r.inherited > 0 { ". Transfusion, ${r.inherited} kept" } else { ". Transfusion" }) }
+    line
+}
+
+/// The line under the tubes, about the one that's picked.
+pub fn hint(r: runs.Run, i: u64) -> str {
+    if i >= r.steps.len() { return "" }
+    let name = runs.step_name(r.steps[i].name)
+    let (done, total, bad) = (r.steps[i].done, r.steps[i].total, r.steps[i].failed)
+    match r.steps[i].status {
+        "running" => if !r.steps[i].current.is_empty() { r.steps[i].current.clone() } else { "$name is running" }
+        "pending" => if r.verdict() == .Running { "$name is waiting for its turn" } else { "$name never started" }
+        "cancelled" => "$name stopped after $done of $total ${runs.files(total)}"
+        _ => if bad > 0 { "$bad of $total ${runs.files(total)} failed in $name" } else if total > 0 { "$name finished $done of $total ${runs.files(total)}" } else { "$name ${r.steps[i].status}" }
+    }
+}
+
+priv fn failures(mut v: ui.View<Msg>, r: runs.Run, p: Palette, width: f32) {
+    v.col("bad", ui.Box { h: .Fixed(failures_height(r)) }) { mut v =>
+        boxed(mut v, "title", "Files to look at", 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 30.0, .Left)
+        for i in 0..r.failed_files.len() {
+            v.row_ix(i, ui.Box { h: .Fixed(FILE_H) }) { mut v => boxed(mut v, "f", fit(r.failed_files[i], 15.0, width), 15.0, ui.FACE_REGULAR, p.soft, .Fill, 22.0, .Left) }
+        }
+        let n = r.failed_files.len()
+        if r.failures() > n { boxed(mut v, "more", "and ${r.failures() - n} more", 15.0, ui.FACE_REGULAR, p.muted, .Fill, 22.0, .Left) }
+    }
 }
 
 const HEART_X: [f32; 21] = [0.0, 0.24, 0.265, 0.29, 0.33, 0.35, 0.38, 0.41, 0.435, 0.51, 0.535, 0.565, 0.69, 0.71, 0.74, 0.77, 0.795, 0.85, 0.9, 0.95, 1.0]
 const HEART_Y: [f32; 21] = [40.0, 40.0, 32.0, 40.0, 40.0, 50.0, 8.0, 62.0, 40.0, 40.0, 31.0, 40.0, 40.0, 50.0, 8.0, 62.0, 40.0, 40.0, 40.0, 40.0, 40.0]
 
 /// A dim trace, with a bright stretch that travels along it while a run is live.
-priv fn heartbeat(mut c: ui.canvas.Ctx, width: f32, phase: u64, live: bool) {
+priv fn heartbeat(mut c: ui.canvas.Ctx, width: f32, phase: u64, live: bool, p: Palette) {
     let head = phase.to_f32() / BEAT_FRAMES.to_f32() * 1.3
     let tail = head - 0.3
     for i in 0..20u64 {
         let (xa, xb) = (HEART_X[i], HEART_X[i + 1u64])
         let a = ui.canvas.Pt.new(xa * width, HEART_Y[i])
         let b = ui.canvas.Pt.new(xb * width, HEART_Y[i + 1u64])
-        c.line(a, b, ui.canvas.StrokeStyle { width: 2.5, ink: rgb(0x7a2738u32), caps: ui.CAP_ROUND })
+        c.line(a, b, ui.canvas.StrokeStyle { width: 2.5, ink: rgb(p.trace), caps: ui.CAP_ROUND })
         if live && head > xa && tail < xb {
             let span = xb - xa
             let s0 = ui.clamp01((tail - xa) / span)
@@ -183,89 +343,162 @@ priv fn heartbeat(mut c: ui.canvas.Ctx, width: f32, phase: u64, live: bool) {
     }
 }
 
-/// One step as a test tube. Every band is a file.
-priv fn tube(mut v: ui.View<Msg>, s: Model, i: u64, h: f32) {
-    let n = s.done[i]
-    let live = s.current() == i
+/// The word or count under a tube.
+pub fn tally(st: runs.Step, live: bool) -> str {
+    if st.status == "pending" { return if live { "Waiting" } else { "Never ran" } }
+    if st.total > 0 { return "${st.done - std.num.min(st.failed, st.done)} of ${st.total}" }
+    match st.status { "complete" => "Done", "failed" => "Failed", "running" => "Running", "cancelled" => "Cancelled", _ => st.status.clone() }
+}
+
+/// One step as a test tube. In a small run every band is a file. A big one gets ten bands, a
+/// tenth each, because 816 lines would just be a grey blur.
+priv fn tube(mut v: ui.View<Msg>, st: runs.Step, i: u64, picked: bool, running: bool, h: f32, p: Palette) {
     let clear = ui.Color.clear()
-    v.stack_ix(i, ui.Box { h: .Fixed(h + 92.0) }) { mut v =>
+    let (name, count) = (runs.step_name(st.name), tally(st, running))
+    v.stack_ix(i, ui.Box { h: .Fixed(h + LABELS_H) }) { mut v =>
         // The whole tube is one button; everything painted over it is decoration.
-        v.button_box("b", "${STEPS[i]}, $n of ${s.total}", .Fill, .Fill,
-            v.style(ui.Style { bg: .Some(clear), color: .Some(clear), radius: 14.0 }), .Pick(i))
+        v.button_box("b", "$name, $count. Read its log", .Fill, .Fill, v.style(ui.Style { bg: .Some(clear), color: .Some(clear), radius: 14.0 }), .Pick(i))
         v.col("art", ui.Box { h: .Fill, align: .Center }) { mut v =>
             v.decorative()
-            v.stack("cap", ui.Box { w: .Fixed(84.0), h: .Fixed(34.0) }) { mut v =>
-                v.rect("c", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(CAPS[i])), radius: 7.0 }) })
-                v.rect("gloss", ui.Box { h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.26)), radius: 6.0 }) })
-            }
-            glass(mut v, s, i, n, live, h)
+            cap(mut v, i)
+            glass(mut v, st, picked, h, p)
             v.spacer("gap", .Fill, .Fixed(12.0))
-            let ink = if s.picked == i { BONE } else { MUTED }
-            centered(mut v, "name", STEPS[i], 17.0, ui.FACE_SEMIBOLD, BONE)
-            centered(mut v, "count", if n == 0u64 && !live { "Waiting" } else { "$n of ${s.total}" }, 15.0, ui.FACE_REGULAR, ink)
+            boxed(mut v, "name", name, 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 23.0, .Center)
+            boxed(mut v, "count", count, 15.0, ui.FACE_REGULAR, if picked { p.ink } else { p.muted }, .Fill, 21.0, .Center)
         }
     }
 }
 
-priv fn glass(mut v: ui.View<Msg>, s: Model, i: u64, n: u64, live: bool, h: f32) {
+const CAPS: [u32; 3] = [0xbda6ecu32, 0x86c5eau32, 0xecc25cu32]
+const CAPS_DARK: [u32; 3] = [0x8a6fc8u32, 0x4f9acbu32, 0xc7932au32]
+
+/// A rubber stopper, lit from the left so it reads as round.
+priv fn cap(mut v: ui.View<Msg>, i: u64) {
+    let k = i % 3
+    v.stack("cap", ui.Box { w: .Fixed(84.0), h: .Fixed(34.0) }) { mut v =>
+        v.rect("body", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(CAPS[k]), to: rgb(CAPS_DARK[k]) }), radius: 7.0 }) })
+        v.rect("top", ui.Box { h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.28)), radius: 6.0 }) })
+    }
+}
+
+priv fn glass(mut v: ui.View<Msg>, st: runs.Step, picked: bool, h: f32, p: Palette) {
     let radii = ui.CornerRadii { tl: 0.0, tr: 0.0, bl: 35.0, br: 35.0 }
-    let shell = v.style(ui.Style { bg: .Some(rgb(GLASS)), radii: .Some(radii), clip_children: true })
+    let live = st.status == "running"
+    let total = std.num.max(st.total, 1).to_f32()
+    let part: f32 = if st.total > 0 { st.done.to_f32() / total } else if st.status == "complete" { 1.0 } else { 0.0 }
+    // Failures and the file in progress stay visible however many files there are.
+    let bad: f32 = if st.failed > 0 { std.num.clamp<f32>(st.failed.to_f32() / total * h, 6.0, h) } else if st.status == "failed" && st.total == 0 { h } else { 0.0 }
+    let fresh = std.num.max<f32>(h / total, 6.0)
+    let shell = v.style(ui.Style { bg: .Some(rgb(p.glass)), radii: .Some(radii), clip_children: true })
     v.stack("glass", ui.Box { w: .Fixed(70.0), h: .Fixed(h), style: shell }) { mut v =>
-        let band = h / s.total.to_f32()
         // A spring, so a finished file rises into the tube instead of jumping.
-        let level = v.spring("level", n.to_f32() * band, ui.motion.SETTLE)
+        let level = v.spring("level", std.num.max<f32>(part * h - bad, 0.0), ui.motion.SETTLE)
         v.col("blood", ui.Box { h: .Fill, justify: .End }) { mut v =>
-            if live { v.rect("fresh", ui.Box { h: .Fixed(band), style: v.style(ui.Style { bg: .Some(rgb(FRESH)), transition: .Snap }) }) }
-            v.rect("full", ui.Box { h: .Fixed(std.num.max<f32>(level, 0.0)), style: v.style(ui.Style { bg: .Some(rgb(BLOOD)), transition: .Snap }) })
+            if live && st.done < st.total { v.rect("fresh", ui.Box { h: .Fixed(fresh), style: v.style(ui.Style { bg: .Some(rgb(FRESH)), transition: .Snap }) }) }
+            if bad > 0.0 { v.rect("bad", ui.Box { h: .Fixed(bad), style: v.style(ui.Style { bg: .Some(rgb(p.failed)), transition: .Snap }) }) }
+            v.rect("full", ui.Box { h: .Fixed(std.num.clamp<f32>(level, 0.0, h)), style: v.style(ui.Style { bg: .Some(rgb(BLOOD)), transition: .Snap }) })
         }
+        let bands: u64 = if st.total == 0 { 1 } else if st.total <= 24 { st.total } else { 10 }
         v.col("marks", ui.Box { h: .Fill }) { mut v =>
-            for k in 0..s.total {
-                v.col_ix(k, ui.Box { h: .Fixed(band), justify: .End }) { mut v =>
-                    if k + 1u64 < s.total { v.rect("m", ui.Box { h: .Fixed(1.5), style: v.style(ui.Style { bg: .Some(rgb(GROUND)) }) }) }
+            for k in 0..bands {
+                v.col_ix(k, ui.Box { h: .Fixed(h / bands.to_f32()), justify: .End }) { mut v =>
+                    if k + 1u64 < bands { v.rect("m", ui.Box { h: .Fixed(1.5), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(p.ground, 0.8)) }) }) }
                 }
             }
         }
-        // Light down the left, shade down the right: enough to read as round glass.
-        v.row("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
-            // Thin strips that get darker toward the edge, because `ui.Style` has no gradients.
-            for k in 0..12u64 {
-                let dark = ui.Color.from_rgb(0x14040au32, 0.035 * k.to_f32())
-                v.col_ix(k, ui.Box { w: .Fixed(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(dark) }) }) { _v => }
-            }
-        }
-        v.row("light", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: 10.0, bottom: 34.0 } }) { mut v =>
-            v.rect("shine", ui.Box { w: .Fixed(6.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.30)), corners: .Capsule }) })
-        }
-        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 2.0, border: .Some(rgb(if s.picked == i { BONE } else { RIM })), radii: .Some(radii), transition: .Snap }) })
+        shine(mut v)
+        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: if picked { 2.5 } else { 1.5 }, border: .Some(rgb(if picked { p.ink } else { p.rim })), radii: .Some(radii), transition: .Snap }) })
     }
 }
 
-struct Past { name: str, result: str, when: str, failed: bool }
+/// Dark at both edges and bright down one side, which is what makes a flat strip look round.
+priv fn shine(mut v: ui.View<Msg>) {
+    let (dark, none) = (ui.Color.from_rgb(0x14040au32, 0.55), ui.Color.from_rgb(0x14040au32, 0.0))
+    let (light, off) = (ui.Color.from_rgb(0xffffffu32, 0.42), ui.Color.from_rgb(0xffffffu32, 0.0))
+    v.row("shade", ui.Box { h: .Fill, justify: .SpaceBetween }) { mut v =>
+        v.rect("l", ui.Box { w: .Fixed(12.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark, to: none }) }) })
+        v.rect("r", ui.Box { w: .Fixed(32.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: dark }) }) })
+    }
+    v.row("light", ui.Box { h: .Fill, pad: ui.Insets { left: 12.0, top: 8.0, bottom: 30.0 } }) { mut v =>
+        v.rect("a", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: off, to: light }) }) })
+        v.rect("b", ui.Box { w: .Fixed(8.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: light, to: off }) }) })
+    }
+}
 
-const HISTORY: [Past; 4] = [
-    Past { name: "Alien", result: "Clean bill of health, 1 of 1", when: "2:14 PM", failed: false },
-    Past { name: "My Favorite Show", result: "Abnormal Results, 2 failed", when: "11:02 AM", failed: false },
-    Past { name: "The Fly", result: "Critical Condition, 1 failed", when: "Dec 24", failed: true },
-    Past { name: "Holiday clips", result: "Left Against Medical Advice", when: "Dec 23", failed: false },
-]
-
-/// Earlier runs. A failed one goes pale.
-priv fn chart(mut v: ui.View<Msg>) {
-    v.col("chart", ui.Box { gap: 6.0 }) { mut v =>
-        boxed(mut v, "title", "Patient Chart", 22.0, ui.FACE_BOLD, BONE, .Fill, .Left)
-        v.describe_heading()
-        for i in 0..4u64 {
-            let failed = HISTORY[i].failed
-            let card = if failed { rgb(PALE) } else { rgb(0x351019u32) }
-            let (ink, sub) = if failed { (GROUND, 0xa3142bu32) } else { (BONE, MUTED) }
-            let st = v.style(ui.Style { bg: .Some(card), radius: 14.0, pad: ui.Insets.xy(14.0, 12.0) })
-            v.col_ix(i, ui.Box { style: st, gap: 2.0 }) { mut v =>
-                v.row("top", ui.Box { align: .Center }) { mut v =>
-                    boxed(mut v, "n", HISTORY[i].name, 17.0, ui.FACE_SEMIBOLD, ink, .Fill, .Left)
-                    boxed(mut v, "w", HISTORY[i].when, 15.0, ui.FACE_REGULAR, if failed { 0x5a2934u32 } else { MUTED }, .Fixed(84.0), .Right)
+/// The media folders, the filters and earlier runs. A failed run stands out by going pale.
+priv fn chart(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32) {
+    v.col("chart", ui.Box {}) { mut v =>
+        v.row("counts", ui.Box { h: .Fixed(84.0), gap: 12.0, pad: ui.Insets { top: 14.0 } }) { mut v =>
+            let c = s.data.counts
+            let boxes = [("Incoming", c.incoming), ("Staging", c.staging), ("Library", c.library)]
+            for i in 0..3u64 {
+                v.col_ix(i, ui.Box {}) { mut v =>
+                    boxed(mut v, "n", if s.loaded { grouped(boxes[i].1) } else { "–" }, 26.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 34.0, .Left)
+                    boxed(mut v, "l", boxes[i].0, 15.0, ui.FACE_REGULAR, p.muted, .Fill, 22.0, .Left)
                 }
-                boxed(mut v, "r", HISTORY[i].result, 15.0, ui.FACE_REGULAR, sub, .Fill, .Left)
             }
         }
+        v.row("heading", ui.Box { h: .Fixed(66.0), align: .Center, pad: ui.Insets { top: 12.0 } }) { mut v =>
+            boxed(mut v, "t", "Patient Chart", 22.0, ui.FACE_BOLD, p.ink, .Fill, 32.0, .Left)
+            v.describe_heading()
+        }
+        v.row("filters", ui.Box { h: .Fixed(56.0), gap: 6.0 }) { mut v =>
+            // Widths follow the words, so the longest still fits on a phone.
+            let unit = (width - 24.0) / 26.0
+            for k in 0..4u64 { chip(mut v, k, FILTERS[k], s.kind == k, .Kind(k), CHIP_UNITS[k] * unit, p) }
+            chip(mut v, 4, "Trouble", s.trouble, .Trouble, CHIP_UNITS[4] * unit, p)
+        }
+        let (rows, all) = s.rows()
+        if rows.is_empty() { boxed(mut v, "none", if s.loaded { "No runs match" } else { "" }, 17.0, ui.FACE_REGULAR, p.muted, .Fill, ROW_H, .Left) }
+        v.col("rows", ui.Box { gap: ROW_GAP }) { mut v =>
+            for i in rows { patient(mut v, s, i, p, width) }
+        }
+        if all > rows.len() {
+            v.spacer("s", .Fill, .Fixed(12.0))
+            let st = v.style(ui.Style { bg: .Some(rgb(p.card)), color: .Some(rgb(p.ink)), radius: 12.0, font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center) })
+            v.button_box("more", "Show more, ${all - rows.len()} left", .Fill, .Fixed(48.0), st, .More)
+        }
     }
+}
+
+priv fn chip(mut v: ui.View<Msg>, i: u64, label: str, on: bool, msg: Msg, w: f32, p: Palette) {
+    let (bg, ink) = if on { (p.ink, p.ground) } else { (p.card, p.ink) }
+    v.col_ix(i, ui.Box { w: .Fixed(w) }) { mut v =>
+        v.button_box("c", label, .Fill, .Fixed(44.0), v.style(ui.Style { bg: .Some(rgb(bg)), color: .Some(rgb(ink)), corners: .Capsule, pad: ui.Insets { left: 2.0, right: 2.0 }, font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Center), transition: .Snap }), msg)
+        v.describe_switch(on)
+    }
+}
+
+priv fn patient(mut v: ui.View<Msg>, s: Model, i: u64, p: Palette, width: f32) {
+    let r = s.data.runs[i]
+    let verdict = r.verdict()
+    let bad = verdict == .Critical
+    let here = s.at() == .Some(i)
+    let (card, ink, soft) = if bad { (p.bad_card, p.bad_ink, p.bad_soft) } else { (if here { p.picked } else { p.card }, p.ink, p.muted) }
+    let line = match verdict { .Stable => "Clean bill of health, ${std.num.max(r.files(), 1)} ${runs.files(std.num.max(r.files(), 1))}", .Running => r.fact(), .Abnormal => if r.failures() > 0 { "Abnormal Results, ${r.failures()} failed" } else { "Abnormal Results" }, .Critical => "Critical Condition", .Cancelled => "Left Against Medical Advice" }
+    v.stack_ix(i, ui.Box { h: .Fixed(ROW_H) }) { mut v =>
+        v.button_box("b", "${r.title}, $line, ${r.when}", .Fill, .Fill, v.style(ui.Style {
+            bg: .Some(rgb(card)), color: .Some(ui.Color.clear()), radius: 14.0, transition: .Snap
+            border_w: if here { 1.5 } else { 0.0 }, border: .Some(rgb(if here { p.rim } else { card }))
+        }), .Open(i))
+        v.col("art", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets { left: 14.0, right: 14.0 } }) { mut v =>
+            v.decorative()
+            v.row("top", ui.Box { align: .Center }) { mut v =>
+                boxed(mut v, "n", fit(r.title, 17.0, width - 128.0), 17.0, ui.FACE_SEMIBOLD, ink, .Fill, 24.0, .Left)
+                boxed(mut v, "w", r.when, 15.0, ui.FACE_REGULAR, if bad { ink } else { p.muted }, .Fixed(96.0), 22.0, .Right)
+            }
+            boxed(mut v, "r", fit(line, 15.0, width - 28.0), 15.0, ui.FACE_REGULAR, soft, .Fill, 22.0, .Left)
+        }
+    }
+}
+
+/// 12345 as "12,345".
+pub fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
 }

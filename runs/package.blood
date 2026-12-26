@@ -1,0 +1,3 @@
+/// What a pipeline run is, and what we say about it. Pure code with no files or network, so the
+/// server (native) and the screen (WebAssembly) share one definition and can't drift apart.
+Package { name: "runs", version: "0.1.0" }

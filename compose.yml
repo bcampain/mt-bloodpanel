@@ -7,7 +7,14 @@ services:
     image: mt-bloodpanel:latest
     container_name: mt-bloodpanel
     restart: unless-stopped
+    # The same account that media-tools writes as, so it can read those files. 1000 is the first
+    # account on Ubuntu. If yours differs, put PUID and PGID in a .env file, as media-tools does.
+    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "8081:8081"
-    environment:
-      - TZ=America/Chicago
+    volumes:
+      # Read-only: media-tools owns all of this, and BloodPanel only looks.
+      - /srv/media/logs:/logs:ro
+      - /srv/media/incoming:/incoming:ro
+      - /srv/media/staging:/staging:ro
+      - /srv/media/library:/library:ro

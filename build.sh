@@ -8,5 +8,5 @@ blood pkg fetch
 mkdir -p dist/web
 blood build panel --cdylib --target wasm32-unknown-unknown -o dist/web/surface.wasm
 blood build server -o dist/server
-cp web/index.html web/vendor/*.js web/vendor/ui.wgsl dist/web/
+cp web/index.html web/page.js web/vendor/*.js web/vendor/ui.wgsl dist/web/
 ls -l dist dist/web

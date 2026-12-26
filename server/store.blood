@@ -1,0 +1,160 @@
+/// What the server remembers between requests, and how it reads the log folder.
+///
+/// There is no background task. The first request after `RESCAN_NS` looks at the folder again and
+/// re-reads only the manifests whose size or time changed, so ten open tabs cost the same as one
+/// and an unwatched dashboard does nothing.
+namespace server
+
+const RESCAN_NS: u64 = 1_500_000_000
+const RECOUNT_NS: u64 = 60_000_000_000
+const VIDEO: [str; 5] = [".mkv", ".mp4", ".m4v", ".avi", ".mov"]
+
+/// One manifest file as last read. `run` stays when a later read fails: media-tools rewrites
+/// manifests in place, so a read can land halfway through a write. The next scan gets it.
+struct Known { stamp: i64, len: u64, run: runs.Run, logs: Map<str, str> }
+
+pub struct Store {
+    known: Map<str, Known> = Map.new()
+    counts: runs.Counts = runs.Counts {}
+    /// The encoded `/api/panel` answer, ready to send.
+    body: str = ""
+    /// Names this exact answer. It starts with the server's start time, so a restarted server
+    /// never repeats an old tag.
+    tag: str = ""
+    epoch: u64 = 0
+    version: u64 = 0
+    scanned: Option<u64> = .None
+    counted: Option<u64> = .None
+}
+
+pub struct Folders { pub logs: str, pub incoming: str, pub staging: str, pub library: str }
+
+pub fn Folders.from_env() -> Folders needs { std.sys.Env } {
+    Folders {
+        logs: std.sys.Env.var("LOGS_DIR") ?? "/logs", incoming: std.sys.Env.var("INCOMING_DIR") ?? "/incoming"
+        staging: std.sys.Env.var("STAGING_DIR") ?? "/staging", library: std.sys.Env.var("LIBRARY_DIR") ?? "/library"
+    }
+}
+
+/// Brings the store up to date if it's stale.
+pub fn Store.refresh(mut s: Store, f: Folders) needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if s.scanned is .Some(t) { if now - t < RESCAN_NS { return } }
+    if s.epoch == 0 { s.epoch = std.sys.Clock.wall().ns.to_u64() }
+    let changed = s.rescan("${f.logs}/runs") || s.body.is_empty()
+    let recount = if s.counted is .Some(t) { now - t >= RECOUNT_NS } else { true }
+    if recount {
+        let counts = runs.Counts { incoming: count_videos(f.incoming), staging: count_videos(f.staging), library: count_videos(f.library) }
+        if counts != s.counts { changed = true }
+        s.counts = counts
+        s.counted = .Some(now)
+    }
+    if changed { s.publish() }
+    s.scanned = .Some(now)
+}
+
+/// Re-reads what changed and says whether anything did.
+fn Store.rescan(mut s: Store, dir: str) -> bool needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return false }
+    let changed = false
+    let seen: Set<str> = Set.new()
+    for e in entries {
+        if !e.name.ends_with(".json") || e.name.starts_with(".") { continue }
+        seen.insert(e.name.clone())
+        let path = "$dir/${e.name}"
+        let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => continue }
+        if s.known.get_view(e.name) is .Some(k) { if k.stamp == st.modified.ns && k.len == st.len { continue } }
+        let m = try { std.json.decode<runs.Manifest>(std.sys.Fs.read_text(path)?)? } catch {
+            std.sys.IoError { .. } => continue
+            std.Malformed { .. } => continue
+            std.json.Bad { .. } => continue
+        }
+        s.known.insert(e.name.clone(), Known { stamp: st.modified.ns, len: st.len, run: runs.Run.from_manifest(m), logs: log_names(m) })
+        changed = true
+    }
+    let gone: Vec<str> = []
+    for name in s.known.keys_view() { if !seen.contains(name) { gone.push(name.clone()) } }
+    for name in gone {
+        let _ = s.known.remove(name)
+        changed = true
+    }
+    changed
+}
+
+/// Each step's log file, by name only. "pipeline" is the log of the whole run.
+priv fn log_names(m: runs.Manifest) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for step in m.step_log_files.keys_view() {
+        if m.step_log_files.get_view(step) is .Some(path) { out.insert(step.clone(), runs.base_name(path.to_owned())) }
+    }
+    out.insert("pipeline", runs.base_name(m.log_file))
+    out
+}
+
+priv fn Store.publish(mut s: Store) {
+    let list: Vec<runs.Run> = []
+    s.known.for_each { _k, v => list.push(v.run.clone()) }
+    // ISO times sort as text. Newest first.
+    list.sort_by { a, b => std.text.cmp(b.started_at, a.started_at) }
+    s.body = std.json.encode(runs.Panel { counts: s.counts, runs: move list })
+    s.version += 1
+    s.tag = "\"${s.epoch}-${s.version}\""
+}
+
+/// The log file of one step of a run that we have a manifest for. The name comes from the
+/// manifest and never from the request, so a request can't name a file.
+pub fn Store.log_name(s: Store, run_id: str, step: str) -> Option<str> {
+    let .Some(k) = s.known.get_view("$run_id.json") else { return .None }
+    let .Some(name) = k.logs.get_view(step) else { return .None }
+    if name.is_empty() || name.starts_with(".") { return .None }
+    .Some(name.to_owned())
+}
+
+/// Videos anywhere under `dir`, skipping hidden files and folders. A missing folder has none.
+pub fn count_videos(dir: str) -> u64 needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return 0 }
+    let n: u64 = 0
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        if e.kind == .Dir { n += count_videos("$dir/${e.name}") }
+        else if e.kind == .File && is_video(e.name) { n += 1 }
+    }
+    n
+}
+
+priv fn is_video(name: str) -> bool {
+    let low = std.text.lower(name)
+    for ext in VIDEO { if low.ends_with(ext) { return true } }
+    false
+}
+
+/// A piece of a log, always whole lines, and where the next piece starts.
+pub struct Piece { pub bytes: Vec<u8>, pub next: u64 }
+
+/// The most we send at once, and how much of the end you get when you open a log.
+const PIECE: u64 = 262_144
+const TAIL: u64 = 65_536
+
+/// Reads whole lines from `from`, or the end of the log when `from` is `None`. A line that is
+/// still being written has no newline yet, so it waits for the next request.
+pub fn read_log(path: str, from: Option<u64>) -> Piece needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    let start = from ?? if size > TAIL { size - TAIL } else { 0 }
+    // A log that shrank was replaced, so start again.
+    if start > size { start = 0 }
+    let buf = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, start, PIECE, mut buf)?
+    let bytes = buf.view_of()
+    let first: u64 = 0
+    if !from.is_some() && start > 0 {
+        while first < bytes.len() && bytes[first] != '\n' { first += 1 }
+        first = std.num.min(first + 1, bytes.len())
+    }
+    let end = bytes.len()
+    while end > first && bytes[end - 1] != '\n' { end -= 1 }
+    let out: Vec<u8> = []
+    for i in first..end { out.push(bytes[i]) }
+    Piece { bytes: move out, next: start + end }
+}

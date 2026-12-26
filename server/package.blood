@@ -1,9 +1,10 @@
-/// Serves the page and the compiled screen. The API joins it in the next step.
+/// The web server: the page, the compiled screen, and the API over the media-tools log folder.
 Package {
     name: "server"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "server.main"
     deps: [
+        Dep { name: "runs" }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
 }

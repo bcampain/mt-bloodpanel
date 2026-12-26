@@ -9,10 +9,47 @@ struct State {
 
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
-    let s = State { model: Model {}, surface: ui.web.Surface.open<Msg>(width, height, reduced) }
-    // Start the heart, unless the device asks for less motion.
-    if !reduced { ui.dispatch(mut s.surface.win, mut s.model, .Beat) }
+    let s = State { model: Model { still: reduced }, surface: ui.web.Surface.open<Msg>(width, height, reduced) }
     std.hot.box_new<State>(move s)
+}
+
+/// Takes the JSON of `GET /api/panel`, with `when` and `took` filled in. `false` if it isn't that.
+@export("set_panel")
+pub fn set_panel(handle: u64, json: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let data = try { std.json.decode<runs.Panel>(std.text.from_utf8_slice(json)?)? } catch {
+        std.json.Bad { .. } => return false
+        std.Malformed { .. } => return false
+    }
+    s.model.data = move data
+    s.model.loaded = true
+    ui.dispatch(mut s.surface.win, mut s.model, .Refreshed)
+    true
+}
+
+/// Says how much room the retry card and the log need under the tubes.
+@export("set_slot")
+pub fn set_slot(handle: u64, height: f32) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.slot = height
+    true
+}
+
+/// What the page asks after each frame, as one number each: 0 the canvas height, 1 the top of the
+/// slot, 2 the slot's width, 3 the run on screen (-1 for none), 4 the step whose log is open.
+@export("ask")
+pub fn ask(handle: u64, what: u32, width: f32) -> f32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return -1.0 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    match what {
+        0 => s.model.height(width)
+        1 => s.model.slot_top(width)
+        2 => slot_width(width)
+        3 => if s.model.at() is .Some(i) { i.to_f32() } else { -1.0 }
+        _ => s.model.step().to_f32()
+    }
 }
 
 @export("close_surface")

@@ -909,6 +909,8 @@ export async function start(opts = {}) {
     throw startupLoss
   }
   runtimeReady = true
+  // BloodPanel: hands the page the panel's exports and a way to ask for a redraw.
+  opts.onReady?.({ call: fn => ui.call(fn), redraw: () => send() })
 
   function clearSchedule() {
     if (raf) { cancelAnimationFrame(raf); raf = 0 }
@@ -983,6 +985,8 @@ export async function start(opts = {}) {
       frame.pointerFocus = lastInputWasPointer
       paint(frame)
       sync(frame, type === ev.down)
+      // BloodPanel: lets the page move its own HTML to match the frame.
+      opts.onFrame?.()
     } catch (err) {
       failRuntime(err, serial === 0)
       return null

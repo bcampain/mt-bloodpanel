@@ -1,4 +1,4 @@
-/// A small static file server for BloodPanel.
+/// BloodPanel's web server. It only ever reads: the page, the manifests and the logs.
 namespace server
 
 const PORT: u16 = 8081
@@ -6,13 +6,15 @@ const PORT: u16 = 8081
 const HOME: u32 = 0
 const HEALTH: u32 = 1
 const ASSET: u32 = 2
+const PANEL: u32 = 3
+const LOG: u32 = 4
 
 /// The content type of a file we serve, or `None` for anything else.
 /// This is an allowlist, so a request can never reach another file on the disk.
 pub fn content_type(name: str) -> Option<str> {
     match name {
         "index.html" => .Some("text/html; charset=utf-8")
-        "host.js" | "window.js" | "render.js" | "editor.js" | "abi.js" | "trap.js" => .Some("text/javascript; charset=utf-8")
+        "page.js" | "host.js" | "window.js" | "render.js" | "editor.js" | "abi.js" | "trap.js" => .Some("text/javascript; charset=utf-8")
         "surface.wasm" => .Some("application/wasm")
         "ui.wgsl" => .Some("text/plain; charset=utf-8")
         _ => .None
@@ -28,10 +30,53 @@ pub fn asset(name: str) -> http.Response needs { std.sys.Fs, std.sys.Env } {
     http.Response.bytes(200, move bytes).with_content_type(kind).with_header("Cache-Control", "no-cache")
 }
 
-layer Site: http.App needs { std.sys.Fs, std.sys.Env } {
+/// `GET /api/panel`: every run, boiled down. A browser that already has this version gets a 304.
+fn panel(req: http.Request, shelf: std.sync.Shared<std.sync.Mutex<Store>>) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let folders = Folders.from_env()
+    let seen = req.header("if-none-match") ?? ""
+    let (tag, body) = std.sync.Shared.with_mutex(shelf) { mut s =>
+        s.refresh(folders)
+        (s.tag.clone(), if seen == s.tag { "" } else { s.body.clone() })
+    }
+    let res = if seen == tag { http.Response.status(304) } else {
+        http.Response.bytes(200, std.bytes.of_str(body)).with_content_type("application/json")
+    }
+    res.with_header("ETag", tag).with_header("Cache-Control", "no-store")
+}
+
+/// `GET /api/log/{run}/{step}?from=N`: whole log lines, and where to ask from next time.
+fn log(req: http.Request, shelf: std.sync.Shared<std.sync.Mutex<Store>>) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let folders = Folders.from_env()
+    let (run, step) = (req.param(0) ?? "", req.param(1) ?? "")
+    let name = std.sync.Shared.with_mutex(shelf) { mut s =>
+        s.refresh(folders)
+        s.log_name(run, step)
+    }
+    let .Some(file) = name else { return http.Response.status(404) }
+    let query = std.text.from_utf8_slice(req.query()) ?? ""
+    let from: Option<u64> = try { .Some(std.num.parse_u64(std.url.query_param(query, "from")?)?) } catch {
+        // No `from`, or not a number: start with the end of the log.
+        std.NotFound { .. } => .None
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+    let piece = try { read_log("${folders.logs}/$file", from)? } catch {
+        // The step hasn't started, so its log doesn't exist yet.
+        std.sys.IoError { .. } => Piece { bytes: [], next: 0 }
+    }
+    let next = "${piece.next}"
+    http.Response.bytes(200, move piece.bytes).with_content_type("text/plain; charset=utf-8")
+        .with_header("X-Log-Next", next).with_header("Cache-Control", "no-store")
+}
+
+/// `shelf` is the store, shared by every request. Its `Mutex` lets one request refresh it while
+/// the others wait.
+layer Site(shelf: std.sync.Shared<std.sync.Mutex<Store>>): http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", HOME)?
         b.add(.Get, "/api/health", HEALTH)?
+        b.add(.Get, "/api/panel", PANEL)?
+        b.add(.Get, "/api/log/{run}/{step}", LOG)?
         b.add(.Get, "/{file}", ASSET)?
     }
 
@@ -40,6 +85,8 @@ layer Site: http.App needs { std.sys.Fs, std.sys.Env } {
         match req.route_id {
             HOME => asset("index.html")
             HEALTH => http.Response.text(200, "ok\n")
+            PANEL => panel(req, shelf)
+            LOG => log(req, shelf)
             _ => asset(req.param(0) ?? "")
         }
     }
@@ -54,7 +101,9 @@ fn healthy() -> bool needs { http.Client, std.sys.Stdio } {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, Site } {
+    let shelf = std.sync.Shared.new_mutex<Store>(Store {})
+    defer std.sync.Shared.release_mutex(move shelf)
+    provide { std.sys.Host, Site(shelf) } {
         let args = std.os.args()
         if args.len() > 0 && args[0] == "--health" {
             // Plain HTTP to this same machine is refused unless we ask for it.
