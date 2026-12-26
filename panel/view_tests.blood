@@ -1,0 +1,39 @@
+namespace panel
+
+priv fn send(mut s: Model, msg: Msg) {
+    let cmds = ui.Cmds.new<Msg>()
+    ui.App.on(mut s, msg, mut cmds)
+}
+
+test "finishing every file moves through the steps and then stops" {
+    let s = Model {}
+    assert s.current() == 1
+    for _i in 0..6u64 { send(mut s, .NextFile) }
+    assert s.done[1] == 12
+    assert s.current() == 2
+    for _i in 0..12u64 { send(mut s, .NextFile) }
+    assert s.current() == 3
+    send(mut s, .NextFile)
+    assert s.done[2] == 12
+}
+
+test "the heart only beats during a run" {
+    let live = Model {}
+    let cmds = ui.Cmds.new<Msg>()
+    ui.App.on(mut live, Msg.Beat, mut cmds)
+    assert !cmds.is_empty()
+
+    let over = Model { done: [12u64, 12u64, 12u64] }
+    let none = ui.Cmds.new<Msg>()
+    ui.App.on(mut over, Msg.Beat, mut none)
+    assert none.is_empty()
+}
+
+test "tapping a tube explains that step" {
+    let s = Model {}
+    assert detail(s) == "Normalize has 6 files to go."
+    send(mut s, .Pick(0))
+    assert detail(s) == "HandBrake finished all 12 files."
+    send(mut s, .Pick(2))
+    assert detail(s) == "Promote is waiting for its turn."
+}

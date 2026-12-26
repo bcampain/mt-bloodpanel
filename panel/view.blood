@@ -1,0 +1,271 @@
+/// The "Drawing Blood" screen: state, messages and drawing.
+///
+/// This is the Elm / MVU pattern: `draw` turns the state into a picture, a tap sends a `Msg`,
+/// and `on` is the only place that changes the state. Nothing here knows about browsers.
+namespace panel
+
+/// Everything that can happen on this screen.
+@derive(Copy, Eq)
+pub enum Msg {
+    /// One frame of the heartbeat.
+    Beat
+    /// A tap on a tube.
+    Pick(u64)
+    /// Sample data only: finish one more file.
+    NextFile
+}
+
+/// Sample data. The real panel will fill this from the run manifest.
+@derive(Copy)
+pub struct Model {
+    done: [u64; 3] = [12u64, 6u64, 0u64]
+    total: u64 = 12u64
+    picked: u64 = 1u64
+    phase: u64 = 0u64
+}
+
+const STEPS: [str; 3] = ["HandBrake", "Normalize", "Promote"]
+const CAPS: [u32; 3] = [0xbda6ecu32, 0x86c5eau32, 0xecc25cu32]
+
+const GROUND: u32 = 0x2a0b14u32
+const GLASS: u32 = 0x3d1420u32
+const BLOOD: u32 = 0xd3203au32
+const FRESH: u32 = 0xff5c70u32
+const BONE: u32 = 0xfbeee9u32
+const MUTED: u32 = 0xdfb3b5u32
+const RIM: u32 = 0xb9868cu32
+const PALE: u32 = 0xf4e3dfu32
+
+/// Frames in one trip of the heartbeat, and the time between them.
+const BEAT_FRAMES: u64 = 72u64
+const BEAT_EVERY: std.time.Duration = std.time.Duration { ns: 33_000_000i64 }
+
+/// iPad and desktop put the history beside the tubes from this width up.
+const WIDE: f32 = 700.0
+
+/// The step being worked on: the first that isn't finished. 3 when the run is over.
+pub fn Model.current(s: Model) -> u64 {
+    for i in 0..3u64 { if s.done[i] < s.total { return i } }
+    3u64
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(s: Model, mut v: ui.View<Msg>) { screen(s, mut v) }
+
+    fn on(mut s: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Beat => {
+                s.phase = (s.phase + 1u64) % BEAT_FRAMES
+                // The heart stops when the run does, and so does the redrawing.
+                if s.current() < 3u64 { cmds.after(BEAT_EVERY, .Beat) }
+            }
+            .Pick(i) => s.picked = i
+            .NextFile => {
+                let at = s.current()
+                if at < 3u64 {
+                    s.done[at] += 1
+                    s.picked = at
+                }
+            }
+        }
+    }
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+priv fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32) {
+    v.text(key, words, v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(ink)), transition: .Snap }))
+}
+
+/// Text in a box of its own width. The browser's font can run a little wider than Blood's estimate,
+/// so text that hugs its own width can lose its last pixel. A box with room to spare can't.
+priv fn boxed(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32, w: ui.Sizing, align: ui.TextAlign) {
+    let st = v.style(ui.Style { font: ui.Font.aligned(size, face, align), color: .Some(rgb(ink)), transition: .Snap })
+    v.text_box(key, words, w, .Fixed(size * 1.35), st)
+}
+
+priv fn centered(mut v: ui.View<Msg>, key: str, words: str, size: f32, face: u8, ink: u32) {
+    boxed(mut v, key, words, size, face, ink, .Fill, .Center)
+}
+
+priv fn screen(s: Model, mut v: ui.View<Msg>) {
+    let width = v.width()
+    let wide = width >= WIDE
+    let side: f32 = if wide { 48.0 } else { 24.0 }
+    let page = v.style(ui.Style { bg: .Some(rgb(GROUND)), pad: ui.Insets { left: side, right: side, top: 20.0, bottom: 28.0 } })
+    v.col("page", ui.Box { h: .Fill, style: page }) { mut v =>
+        header(mut v)
+        if wide {
+            let left = (width - side * 2.0 - 56.0) * 0.56
+            v.row("cols", ui.Box { gap: 56.0 }) { mut v =>
+                v.col("run", ui.Box { w: .Fixed(left) }) { mut v => run(mut v, s, left, 300.0) }
+                v.col("past", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v => chart(mut v) }
+            }
+        } else {
+            let inner = width - side * 2.0
+            v.col("run", ui.Box {}) { mut v => run(mut v, s, inner, 252.0) }
+            v.col("past", ui.Box { pad: ui.Insets { top: 36.0 } }) { mut v => chart(mut v) }
+        }
+    }
+}
+
+priv fn header(mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed(44.0), align: .Center, gap: 9.0 }) { mut v =>
+        v.canvas_static("drop", ui.Size { w: 16.0, h: 22.0 }) { mut c =>
+            // A drop is a round belly with a neck that narrows to a point.
+            for i in 0..22u64 {
+                let y = i.to_f32() + 0.5
+                let half: f32 = if y < 12.0 { y * 0.56 } else {
+                    let dy = y - 14.0
+                    std.f32.sqrt(std.num.max<f32>(64.0 - dy * dy, 0.0))
+                }
+                c.line(ui.canvas.Pt.new(8.0 - half, y), ui.canvas.Pt.new(8.0 + half, y), ui.canvas.StrokeStyle { width: 1.3, ink: rgb(0xe0263fu32) })
+            }
+        }
+        text(mut v, "name", "BloodPanel", 17.0, ui.FACE_SEMIBOLD, BONE)
+        v.space()
+        boxed(mut v, "sample", "Sample data", 15.0, ui.FACE_REGULAR, MUTED, .Fixed(110.0), .Right)
+    }
+}
+
+/// The run in progress: headline, heartbeat, tubes and the sample button.
+priv fn run(mut v: ui.View<Msg>, s: Model, width: f32, tube_h: f32) {
+    let at = s.current()
+    let live = at < 3u64
+    v.col("words", ui.Box { gap: 6.0, pad: ui.Insets { top: 16.0 } }) { mut v =>
+        boxed(mut v, "title", if live { "Drawing Blood" } else { "Vitals Stable" }, 44.0, ui.FACE_BOLD, BONE, .Fill, .Left)
+        v.describe_heading()
+        boxed(mut v, "show", "American Horror Story", 17.0, ui.FACE_REGULAR, 0xf0cfcfu32, .Fill, .Left)
+        let line = if live { "${STEPS[at]}, file ${s.done[at] + 1u64} of ${s.total}" } else { "All ${s.total} files are in your library" }
+        boxed(mut v, "line", line, 17.0, ui.FACE_REGULAR, 0xf0cfcfu32, .Fill, .Left)
+    }
+    v.canvas("heart", ui.Size { w: width, h: 72.0 }) { mut c, _t => heartbeat(mut c, width, s.phase, live) }
+    v.row("tubes", ui.Box { gap: 12.0 }) { mut v =>
+        for i in 0..3u64 { tube(mut v, s, i, tube_h) }
+    }
+    v.row("detail", ui.Box { h: .Fixed(58.0), align: .Center }) { mut v =>
+        boxed(mut v, "t", detail(s), 15.0, ui.FACE_REGULAR, MUTED, .Fill, .Left)
+    }
+    let st = v.style(ui.Style {
+        corners: .Rounded, radius: 12.0, bg: .Some(rgb(BONE)), pressed_bg: .Some(rgb(0xe6cfcau32)), color: .Some(rgb(GROUND))
+        font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center)
+    })
+    v.button_box("next", if live { "Finish the next file" } else { "Run complete" }, .Fill, .Fixed(52.0), st, .NextFile)
+}
+
+/// The sentence under the tubes, about the one you tapped.
+pub fn detail(s: Model) -> str {
+    let i = s.picked
+    let n = s.done[i]
+    if n == s.total { "${STEPS[i]} finished all ${s.total} files." }
+    else if i == s.current() { "${STEPS[i]} has ${s.total - n} files to go." }
+    else { "${STEPS[i]} is waiting for its turn." }
+}
+
+const HEART_X: [f32; 21] = [0.0, 0.24, 0.265, 0.29, 0.33, 0.35, 0.38, 0.41, 0.435, 0.51, 0.535, 0.565, 0.69, 0.71, 0.74, 0.77, 0.795, 0.85, 0.9, 0.95, 1.0]
+const HEART_Y: [f32; 21] = [40.0, 40.0, 32.0, 40.0, 40.0, 50.0, 8.0, 62.0, 40.0, 40.0, 31.0, 40.0, 40.0, 50.0, 8.0, 62.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+
+/// A dim trace, with a bright stretch that travels along it while a run is live.
+priv fn heartbeat(mut c: ui.canvas.Ctx, width: f32, phase: u64, live: bool) {
+    let head = phase.to_f32() / BEAT_FRAMES.to_f32() * 1.3
+    let tail = head - 0.3
+    for i in 0..20u64 {
+        let (xa, xb) = (HEART_X[i], HEART_X[i + 1u64])
+        let a = ui.canvas.Pt.new(xa * width, HEART_Y[i])
+        let b = ui.canvas.Pt.new(xb * width, HEART_Y[i + 1u64])
+        c.line(a, b, ui.canvas.StrokeStyle { width: 2.5, ink: rgb(0x7a2738u32), caps: ui.CAP_ROUND })
+        if live && head > xa && tail < xb {
+            let span = xb - xa
+            let s0 = ui.clamp01((tail - xa) / span)
+            let s1 = ui.clamp01((head - xa) / span)
+            c.line(a, b, ui.canvas.StrokeStyle { width: 3.2, ink: rgb(FRESH), s0, s1, caps: ui.CAP_ROUND })
+        }
+    }
+}
+
+/// One step as a test tube. Every band is a file.
+priv fn tube(mut v: ui.View<Msg>, s: Model, i: u64, h: f32) {
+    let n = s.done[i]
+    let live = s.current() == i
+    let clear = ui.Color.clear()
+    v.stack_ix(i, ui.Box { h: .Fixed(h + 92.0) }) { mut v =>
+        // The whole tube is one button; everything painted over it is decoration.
+        v.button_box("b", "${STEPS[i]}, $n of ${s.total}", .Fill, .Fill,
+            v.style(ui.Style { bg: .Some(clear), color: .Some(clear), radius: 14.0 }), .Pick(i))
+        v.col("art", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            v.stack("cap", ui.Box { w: .Fixed(84.0), h: .Fixed(34.0) }) { mut v =>
+                v.rect("c", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(CAPS[i])), radius: 7.0 }) })
+                v.rect("gloss", ui.Box { h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.26)), radius: 6.0 }) })
+            }
+            glass(mut v, s, i, n, live, h)
+            v.spacer("gap", .Fill, .Fixed(12.0))
+            let ink = if s.picked == i { BONE } else { MUTED }
+            centered(mut v, "name", STEPS[i], 17.0, ui.FACE_SEMIBOLD, BONE)
+            centered(mut v, "count", if n == 0u64 && !live { "Waiting" } else { "$n of ${s.total}" }, 15.0, ui.FACE_REGULAR, ink)
+        }
+    }
+}
+
+priv fn glass(mut v: ui.View<Msg>, s: Model, i: u64, n: u64, live: bool, h: f32) {
+    let radii = ui.CornerRadii { tl: 0.0, tr: 0.0, bl: 35.0, br: 35.0 }
+    let shell = v.style(ui.Style { bg: .Some(rgb(GLASS)), radii: .Some(radii), clip_children: true })
+    v.stack("glass", ui.Box { w: .Fixed(70.0), h: .Fixed(h), style: shell }) { mut v =>
+        let band = h / s.total.to_f32()
+        // A spring, so a finished file rises into the tube instead of jumping.
+        let level = v.spring("level", n.to_f32() * band, ui.motion.SETTLE)
+        v.col("blood", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            if live { v.rect("fresh", ui.Box { h: .Fixed(band), style: v.style(ui.Style { bg: .Some(rgb(FRESH)), transition: .Snap }) }) }
+            v.rect("full", ui.Box { h: .Fixed(std.num.max<f32>(level, 0.0)), style: v.style(ui.Style { bg: .Some(rgb(BLOOD)), transition: .Snap }) })
+        }
+        v.col("marks", ui.Box { h: .Fill }) { mut v =>
+            for k in 0..s.total {
+                v.col_ix(k, ui.Box { h: .Fixed(band), justify: .End }) { mut v =>
+                    if k + 1u64 < s.total { v.rect("m", ui.Box { h: .Fixed(1.5), style: v.style(ui.Style { bg: .Some(rgb(GROUND)) }) }) }
+                }
+            }
+        }
+        // Light down the left, shade down the right: enough to read as round glass.
+        v.row("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            // Thin strips that get darker toward the edge, because `ui.Style` has no gradients.
+            for k in 0..12u64 {
+                let dark = ui.Color.from_rgb(0x14040au32, 0.035 * k.to_f32())
+                v.col_ix(k, ui.Box { w: .Fixed(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(dark) }) }) { _v => }
+            }
+        }
+        v.row("light", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: 10.0, bottom: 34.0 } }) { mut v =>
+            v.rect("shine", ui.Box { w: .Fixed(6.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.30)), corners: .Capsule }) })
+        }
+        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 2.0, border: .Some(rgb(if s.picked == i { BONE } else { RIM })), radii: .Some(radii), transition: .Snap }) })
+    }
+}
+
+struct Past { name: str, result: str, when: str, failed: bool }
+
+const HISTORY: [Past; 4] = [
+    Past { name: "Alien", result: "Clean bill of health, 1 of 1", when: "2:14 PM", failed: false },
+    Past { name: "My Favorite Show", result: "Abnormal Results, 2 failed", when: "11:02 AM", failed: false },
+    Past { name: "The Fly", result: "Critical Condition, 1 failed", when: "Dec 24", failed: true },
+    Past { name: "Holiday clips", result: "Left Against Medical Advice", when: "Dec 23", failed: false },
+]
+
+/// Earlier runs. A failed one goes pale.
+priv fn chart(mut v: ui.View<Msg>) {
+    v.col("chart", ui.Box { gap: 6.0 }) { mut v =>
+        boxed(mut v, "title", "Patient Chart", 22.0, ui.FACE_BOLD, BONE, .Fill, .Left)
+        v.describe_heading()
+        for i in 0..4u64 {
+            let failed = HISTORY[i].failed
+            let card = if failed { rgb(PALE) } else { rgb(0x351019u32) }
+            let (ink, sub) = if failed { (GROUND, 0xa3142bu32) } else { (BONE, MUTED) }
+            let st = v.style(ui.Style { bg: .Some(card), radius: 14.0, pad: ui.Insets.xy(14.0, 12.0) })
+            v.col_ix(i, ui.Box { style: st, gap: 2.0 }) { mut v =>
+                v.row("top", ui.Box { align: .Center }) { mut v =>
+                    boxed(mut v, "n", HISTORY[i].name, 17.0, ui.FACE_SEMIBOLD, ink, .Fill, .Left)
+                    boxed(mut v, "w", HISTORY[i].when, 15.0, ui.FACE_REGULAR, if failed { 0x5a2934u32 } else { MUTED }, .Fixed(84.0), .Right)
+                }
+                boxed(mut v, "r", HISTORY[i].result, 15.0, ui.FACE_REGULAR, sub, .Fill, .Left)
+            }
+        }
+    }
+}

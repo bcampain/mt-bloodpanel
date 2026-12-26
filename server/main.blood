@@ -1,0 +1,73 @@
+/// A small static file server for BloodPanel.
+namespace server
+
+const PORT: u16 = 8081
+
+const HOME: u32 = 0
+const HEALTH: u32 = 1
+const ASSET: u32 = 2
+
+/// The content type of a file we serve, or `None` for anything else.
+/// This is an allowlist, so a request can never reach another file on the disk.
+pub fn content_type(name: str) -> Option<str> {
+    match name {
+        "index.html" => .Some("text/html; charset=utf-8")
+        "host.js" | "window.js" | "render.js" | "editor.js" | "abi.js" | "trap.js" => .Some("text/javascript; charset=utf-8")
+        "surface.wasm" => .Some("application/wasm")
+        "ui.wgsl" => .Some("text/plain; charset=utf-8")
+        _ => .None
+    }
+}
+
+/// Reads one allowed file from the web folder.
+pub fn asset(name: str) -> http.Response needs { std.sys.Fs, std.sys.Env } {
+    let .Some(kind) = content_type(name) else { return http.Response.status(404) }
+    let dir = std.sys.Env.var("WEB_DIR") ?? "web"
+    let bytes = try { std.sys.Fs.read("$dir/$name")? } catch { std.sys.IoError { .. } => return http.Response.status(404) }
+    // `no-cache` lets the browser keep a copy but makes it ask first, so a deploy shows up at once.
+    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("Cache-Control", "no-cache")
+}
+
+layer Site: http.App needs { std.sys.Fs, std.sys.Env } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", HOME)?
+        b.add(.Get, "/api/health", HEALTH)?
+        b.add(.Get, "/{file}", ASSET)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        match req.route_id {
+            HOME => asset("index.html")
+            HEALTH => http.Response.text(200, "ok\n")
+            _ => asset(req.param(0) ?? "")
+        }
+    }
+}
+
+/// `server --health` asks a running server if it is well, so the image needs no curl.
+fn healthy() -> bool needs { http.Client, std.sys.Stdio } {
+    let res = try { http.Client.execute(http.ClientRequest.get("http://127.0.0.1:8081/api/health"))? } catch {
+        _ => { std.sys.Stdio.eprintln("health check: no answer on port $PORT"); return false }
+    }
+    res.status == 200
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, Site } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--health" {
+            // Plain HTTP to this same machine is refused unless we ask for it.
+            let local = http.ClientFetchConfig { allow_http: true, allow_private_ips: true, ..http.ClientFetchConfig.default() }
+            provide { http.DnsLookup, http.ClientFetch(local) } { return if healthy() { 0 } else { 1 } }
+        }
+        // ANY_ADDR because Docker forwards from outside the container.
+        let listener = http.listen_on(http.ANY_ADDR, PORT)?
+        defer { std.sys.Net.close(move listener) ?? () }
+        let signals = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        std.sys.Stdio.eprintln("BloodPanel is on port $PORT")
+        http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+        0
+    }
+}

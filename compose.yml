@@ -1,0 +1,13 @@
+# mt-bloodpanel, beside mt-dashboard (8080) and not replacing it.
+#   docker compose up -d --build
+# Then open http://<server>:8081. There is no login, so keep it on your home network.
+services:
+  mt-bloodpanel:
+    build: .
+    image: mt-bloodpanel:latest
+    container_name: mt-bloodpanel
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      - TZ=America/Chicago
