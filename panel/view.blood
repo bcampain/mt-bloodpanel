@@ -52,15 +52,15 @@ const FRESH: u32 = 0xff5c70u32
 
 /// The colors of a screen. A failed run drains the whole panel.
 @derive(Copy)
-struct Palette { ground: u32, glass: u32, card: u32, picked: u32, ink: u32, soft: u32, muted: u32, rim: u32, trace: u32, failed: u32, bad_card: u32, bad_ink: u32, bad_soft: u32 }
+struct Palette { ground: u32, card: u32, picked: u32, ink: u32, soft: u32, muted: u32, rim: u32, trace: u32, bad_card: u32, bad_ink: u32, bad_soft: u32 }
 
 const WELL: Palette = Palette {
-    ground: 0x2a0b14u32, glass: 0x3d1420u32, card: 0x351019u32, picked: 0x55202fu32, ink: 0xfbeee9u32, soft: 0xf0cfcfu32, muted: 0xdfb3b5u32
-    rim: 0xb9868cu32, trace: 0x7a2738u32, failed: 0xf4e3dfu32, bad_card: 0xf4e3dfu32, bad_ink: 0x2a0b14u32, bad_soft: 0xa3142bu32
+    ground: 0x2a0b14u32, card: 0x351019u32, picked: 0x55202fu32, ink: 0xfbeee9u32, soft: 0xf0cfcfu32, muted: 0xdfb3b5u32
+    rim: 0xb9868cu32, trace: 0x7a2738u32, bad_card: 0xf4e3dfu32, bad_ink: 0x2a0b14u32, bad_soft: 0xa3142bu32
 }
 const PALE: Palette = Palette {
-    ground: 0xf4e3dfu32, glass: 0xead3cfu32, card: 0xfff8f6u32, picked: 0xffffffu32, ink: 0x2a0b14u32, soft: 0x5a2934u32, muted: 0x74414bu32
-    rim: 0xa98388u32, trace: 0xcfa9abu32, failed: 0x4a1a26u32, bad_card: 0xe6c5c3u32, bad_ink: 0x2a0b14u32, bad_soft: 0x8c1024u32
+    ground: 0xf4e3dfu32, card: 0xfff8f6u32, picked: 0xffffffu32, ink: 0x2a0b14u32, soft: 0x5a2934u32, muted: 0x74414bu32
+    rim: 0xa98388u32, trace: 0xcfa9abu32, bad_card: 0xe6c5c3u32, bad_ink: 0x2a0b14u32, bad_soft: 0x8c1024u32
 }
 
 /// Frames in one trip of the heartbeat, and the time between them.
