@@ -1,0 +1,44 @@
+/// The manifest that media-tools writes to /logs/runs/{run_id}.json, as its C# records define it
+/// (PipelineRunManifest, StepRecord, StepFileProgress, FileJobRecord). Unknown keys are ignored
+/// and missing ones get the defaults here, so older manifests still load.
+namespace runs
+
+@derive(std.Json)
+pub struct Manifest {
+    pub run_id: str
+    pub started_at: str = ""
+    pub completed_at: Option<str>
+    pub kind: str = ""
+    pub target_mode: str = "dir"
+    pub target: str = ""
+    pub log_file: str = ""
+    pub status: str = "running"
+    pub steps_planned: Vec<str> = []
+    pub steps: Vec<ManifestStep> = []
+    pub step_log_files: Map<str, str> = Map.new()
+    pub resumed_from_run_id: Option<str>
+}
+
+@derive(std.Json)
+pub struct ManifestStep {
+    pub name: str
+    pub status: str = "pending"
+    pub file_progress: Option<Progress>
+}
+
+@derive(std.Json)
+pub struct Progress {
+    pub total_files: u64 = 0
+    pub processed_files: u64 = 0
+    pub failed_files: u64 = 0
+    pub skipped_files: u64 = 0
+    pub inherited_files: u64 = 0
+    pub current_file: Option<str>
+    pub files: Vec<FileJob> = []
+}
+
+@derive(std.Json)
+pub struct FileJob {
+    pub input_path: str = ""
+    pub status: str = ""
+}
