@@ -1032,7 +1032,9 @@ export async function start(opts = {}) {
     const nextW = posFinite(surface.clientWidth)
     const nextH = fixedHeight || posFinite(surface.clientHeight)
     const rawDpr = typeof devicePixelRatio === 'number' ? posFinite(devicePixelRatio) : 0
-    const nextS = Math.min(rawDpr || 1, 3)
+    // BloodPanel: browsers leave a canvas blank past a size, about 8192 pixels a side on a GPU and
+    // 16 million in all on an iPhone. A very long page gets a little softer instead.
+    const nextS = Math.min(rawDpr || 1, 3, 8192 / nextH, Math.sqrt(16e6 / (nextW * nextH)))
     if (!nextW || !nextH || (nextW === width && nextH === height && nextS === scale)) return
     width = nextW
     height = nextH

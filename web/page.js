@@ -75,6 +75,8 @@ function trouble(text) {
 
 // ── Following the panel ──────────────────────────────────────────────────────
 
+let tall = 0
+
 const ask = what => panel.call((e, handle) => e.ask(handle, what, surface.clientWidth))
 
 // Runs after each frame. The heartbeat makes that 30 times a second, so it only touches the page
@@ -82,7 +84,15 @@ const ask = what => panel.call((e, handle) => e.ask(handle, what, surface.client
 function follow() {
   if (!panel) return
   const now = { height: ask(0), top: ask(1), width: ask(2), slot: last.slot }
-  if (now.height !== last.height) surface.style.height = `${now.height}px`
+  if (now.height !== last.height) {
+    surface.parentElement.style.height = `${now.height}px`
+    // A new size makes the browser throw the canvas away and draw it all again, which you'd see as
+    // a flash. So it has room to spare, and it only grows.
+    if (now.height > tall || tall === 0) {
+      tall = Math.ceil((now.height + 400) / 800) * 800
+      surface.style.height = `${tall}px`
+    }
+  }
   if (now.top !== last.top) slot.style.top = `${now.top}px`
   if (now.width !== last.width) slot.style.width = `${now.width}px`
   last = now
@@ -186,6 +196,10 @@ $('copy').addEventListener('click', async e => {
 })
 
 // ── Start ────────────────────────────────────────────────────────────────────
+
+// Over HTTPS browsers offer the GPU, and Blood would use it. It blends see-through colors
+// differently, so the glass looks greyer. Until that's sorted out, only ?gpu in the address uses it.
+if (!new URLSearchParams(location.search).has('gpu')) Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
 
 // The host starts by itself when it finds #surface, so it gets that id only after it's loaded.
 surface.removeAttribute('id')
