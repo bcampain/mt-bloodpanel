@@ -16,6 +16,8 @@ const HEADROOM: f32 = 28.0
 const RAIL: f32 = 18.0
 const CORNER: f32 = 4.0
 const TUBE_GAP: f32 = 12.0
+/// The widest a step's badge gets. On a phone it's as wide as its column.
+const BADGE_W: f32 = 120.0
 
 /// Failed files, like the layer of plasma on top of blood that has separated.
 const PLASMA: u32 = 0xe9b949u32
@@ -84,7 +86,7 @@ priv fn rack(mut v: ui.View<Msg>, s: Model, r: runs.Run, width: f32, h: f32, p: 
     }
 }
 
-/// One step: its tube, its name and its count. The picked one, whose log is open, is lifted.
+/// One step: its tube, its name and its count. The picked one, whose log is open, is lifted and gets a badge.
 priv fn tube(mut v: ui.View<Msg>, st: runs.Step, kind: str, i: u64, picked: bool, live: bool, h: f32, p: Palette) {
     v.col_ix(i, ui.Box { align: .Center }) { mut v =>
         v.decorative()
@@ -97,9 +99,13 @@ priv fn tube(mut v: ui.View<Msg>, st: runs.Step, kind: str, i: u64, picked: bool
                 } else { mouth(mut v, p) }
             }
         }
-        v.spacer("gap", .Fill, .Fixed(10.0))
-        boxed(mut v, "name", runs.step_name(st.name), 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 23.0, .Center)
-        boxed(mut v, "count", tally(st, live), 15.0, ui.FACE_REGULAR, if picked { p.ink } else { p.muted }, .Fill, 21.0, .Center)
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        // The picked one gets a badge too. Next to capped tubes, an open one doesn't look lifted.
+        let badge = v.style(ui.Style { bg: .Some(if picked { rgb(p.picked) } else { ui.Color.clear() }), radius: 12.0, transition: .Snap })
+        v.col("words", ui.Box { h: .Fixed(NAMES_H - 8.0), max_w: BADGE_W, pad: ui.Insets { top: 2.0 }, style: badge }) { mut v =>
+            boxed(mut v, "name", runs.step_name(st.name), 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 23.0, .Center)
+            boxed(mut v, "count", tally(st, live), 15.0, ui.FACE_REGULAR, if picked { p.ink } else { p.muted }, .Fill, 21.0, .Center)
+        }
     }
 }
 
