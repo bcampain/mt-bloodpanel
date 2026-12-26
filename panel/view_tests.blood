@@ -75,3 +75,8 @@ test "words fit and read well" {
     assert hint(s.data.runs[1], 1) == "5 of 5 files failed in Normalize"
     assert hint(s.data.runs[0], 1) == "Normalize is waiting for its turn"
 }
+
+test "only a finished step gets a cap" {
+    assert capped(step("handbrake", "complete", 12, 12, 0))
+    for status in ["running", "pending", "failed", "cancelled"] { assert !capped(step("handbrake", status, 12, 6, 0)) }
+}

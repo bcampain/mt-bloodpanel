@@ -59,7 +59,7 @@ const WELL: Palette = Palette {
     rim: 0xb9868cu32, trace: 0x7a2738u32, failed: 0xf4e3dfu32, bad_card: 0xf4e3dfu32, bad_ink: 0x2a0b14u32, bad_soft: 0xa3142bu32
 }
 const PALE: Palette = Palette {
-    ground: 0xf4e3dfu32, glass: 0xfff8f6u32, card: 0xfff8f6u32, picked: 0xffffffu32, ink: 0x2a0b14u32, soft: 0x5a2934u32, muted: 0x74414bu32
+    ground: 0xf4e3dfu32, glass: 0xead3cfu32, card: 0xfff8f6u32, picked: 0xffffffu32, ink: 0x2a0b14u32, soft: 0x5a2934u32, muted: 0x74414bu32
     rim: 0xa98388u32, trace: 0xcfa9abu32, failed: 0x4a1a26u32, bad_card: 0xe6c5c3u32, bad_ink: 0x2a0b14u32, bad_soft: 0x8c1024u32
 }
 
@@ -76,7 +76,7 @@ const GAP: f32 = 56.0
 const HEAD_H: f32 = 44.0
 const WORDS_H: f32 = 168.0
 const HEART_H: f32 = 72.0
-const LABELS_H: f32 = 92.0
+const NAMES_H: f32 = 56.0
 const HINT_H: f32 = 44.0
 const FILE_H: f32 = 26.0
 const ROW_H: f32 = 68.0
@@ -144,7 +144,7 @@ priv fn failures_height(r: runs.Run) -> f32 {
 
 /// Where the browser puts the retry card and the log.
 pub fn Model.slot_top(s: Model, width: f32) -> f32 {
-    let base = TOP + HEAD_H + WORDS_H + HEART_H + tube_height(width) + LABELS_H + HINT_H
+    let base = TOP + HEAD_H + WORDS_H + HEART_H + rack_height(tube_height(width)) + NAMES_H + HINT_H
     if s.at() is .Some(i) { base + failures_height(s.data.runs[i]) } else { base }
 }
 
@@ -282,9 +282,7 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
         boxed(mut v, "when", fit(timing(r), 15.0, width), 15.0, ui.FACE_REGULAR, p.muted, .Fill, 24.0, .Left)
     }
     v.canvas("heart", ui.Size { w: width, h: HEART_H }) { mut c, _t => heartbeat(mut c, width, s.phase, live, p) }
-    v.row("tubes", ui.Box { gap: 12.0 }) { mut v =>
-        for i in 0..r.steps.len() { tube(mut v, r.steps[i], i, s.step() == i, live, tube_h, p) }
-    }
+    rack(mut v, s, r, width, tube_h, p)
     v.row("hint", ui.Box { h: .Fixed(HINT_H), align: .Center }) { mut v =>
         boxed(mut v, "t", fit(hint(r, s.step()), 15.0, width), 15.0, ui.FACE_REGULAR, p.muted, .Fill, 22.0, .Left)
     }
@@ -348,81 +346,6 @@ pub fn tally(st: runs.Step, live: bool) -> str {
     if st.status == "pending" { return if live { "Waiting" } else { "Never ran" } }
     if st.total > 0 { return "${st.done - std.num.min(st.failed, st.done)} of ${st.total}" }
     match st.status { "complete" => "Done", "failed" => "Failed", "running" => "Running", "cancelled" => "Cancelled", _ => st.status.clone() }
-}
-
-/// One step as a test tube. In a small run every band is a file. A big one gets ten bands, a
-/// tenth each, because 816 lines would just be a grey blur.
-priv fn tube(mut v: ui.View<Msg>, st: runs.Step, i: u64, picked: bool, running: bool, h: f32, p: Palette) {
-    let clear = ui.Color.clear()
-    let (name, count) = (runs.step_name(st.name), tally(st, running))
-    v.stack_ix(i, ui.Box { h: .Fixed(h + LABELS_H) }) { mut v =>
-        // The whole tube is one button; everything painted over it is decoration.
-        v.button_box("b", "$name, $count. Read its log", .Fill, .Fill, v.style(ui.Style { bg: .Some(clear), color: .Some(clear), radius: 14.0 }), .Pick(i))
-        v.col("art", ui.Box { h: .Fill, align: .Center }) { mut v =>
-            v.decorative()
-            cap(mut v, i)
-            glass(mut v, st, picked, h, p)
-            v.spacer("gap", .Fill, .Fixed(12.0))
-            boxed(mut v, "name", name, 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 23.0, .Center)
-            boxed(mut v, "count", count, 15.0, ui.FACE_REGULAR, if picked { p.ink } else { p.muted }, .Fill, 21.0, .Center)
-        }
-    }
-}
-
-const CAPS: [u32; 3] = [0xbda6ecu32, 0x86c5eau32, 0xecc25cu32]
-const CAPS_DARK: [u32; 3] = [0x8a6fc8u32, 0x4f9acbu32, 0xc7932au32]
-
-/// A rubber stopper, lit from the left so it reads as round.
-priv fn cap(mut v: ui.View<Msg>, i: u64) {
-    let k = i % 3
-    v.stack("cap", ui.Box { w: .Fixed(84.0), h: .Fixed(34.0) }) { mut v =>
-        v.rect("body", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(CAPS[k]), to: rgb(CAPS_DARK[k]) }), radius: 7.0 }) })
-        v.rect("top", ui.Box { h: .Fixed(10.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.28)), radius: 6.0 }) })
-    }
-}
-
-priv fn glass(mut v: ui.View<Msg>, st: runs.Step, picked: bool, h: f32, p: Palette) {
-    let radii = ui.CornerRadii { tl: 0.0, tr: 0.0, bl: 35.0, br: 35.0 }
-    let live = st.status == "running"
-    let total = std.num.max(st.total, 1).to_f32()
-    let part: f32 = if st.total > 0 { st.done.to_f32() / total } else if st.status == "complete" { 1.0 } else { 0.0 }
-    // Failures and the file in progress stay visible however many files there are.
-    let bad: f32 = if st.failed > 0 { std.num.clamp<f32>(st.failed.to_f32() / total * h, 6.0, h) } else if st.status == "failed" && st.total == 0 { h } else { 0.0 }
-    let fresh = std.num.max<f32>(h / total, 6.0)
-    let shell = v.style(ui.Style { bg: .Some(rgb(p.glass)), radii: .Some(radii), clip_children: true })
-    v.stack("glass", ui.Box { w: .Fixed(70.0), h: .Fixed(h), style: shell }) { mut v =>
-        // A spring, so a finished file rises into the tube instead of jumping.
-        let level = v.spring("level", std.num.max<f32>(part * h - bad, 0.0), ui.motion.SETTLE)
-        v.col("blood", ui.Box { h: .Fill, justify: .End }) { mut v =>
-            if live && st.done < st.total { v.rect("fresh", ui.Box { h: .Fixed(fresh), style: v.style(ui.Style { bg: .Some(rgb(FRESH)), transition: .Snap }) }) }
-            if bad > 0.0 { v.rect("bad", ui.Box { h: .Fixed(bad), style: v.style(ui.Style { bg: .Some(rgb(p.failed)), transition: .Snap }) }) }
-            v.rect("full", ui.Box { h: .Fixed(std.num.clamp<f32>(level, 0.0, h)), style: v.style(ui.Style { bg: .Some(rgb(BLOOD)), transition: .Snap }) })
-        }
-        let bands: u64 = if st.total == 0 { 1 } else if st.total <= 24 { st.total } else { 10 }
-        v.col("marks", ui.Box { h: .Fill }) { mut v =>
-            for k in 0..bands {
-                v.col_ix(k, ui.Box { h: .Fixed(h / bands.to_f32()), justify: .End }) { mut v =>
-                    if k + 1u64 < bands { v.rect("m", ui.Box { h: .Fixed(1.5), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(p.ground, 0.8)) }) }) }
-                }
-            }
-        }
-        shine(mut v)
-        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: if picked { 2.5 } else { 1.5 }, border: .Some(rgb(if picked { p.ink } else { p.rim })), radii: .Some(radii), transition: .Snap }) })
-    }
-}
-
-/// Dark at both edges and bright down one side, which is what makes a flat strip look round.
-priv fn shine(mut v: ui.View<Msg>) {
-    let (dark, none) = (ui.Color.from_rgb(0x14040au32, 0.55), ui.Color.from_rgb(0x14040au32, 0.0))
-    let (light, off) = (ui.Color.from_rgb(0xffffffu32, 0.42), ui.Color.from_rgb(0xffffffu32, 0.0))
-    v.row("shade", ui.Box { h: .Fill, justify: .SpaceBetween }) { mut v =>
-        v.rect("l", ui.Box { w: .Fixed(12.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark, to: none }) }) })
-        v.rect("r", ui.Box { w: .Fixed(32.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: dark }) }) })
-    }
-    v.row("light", ui.Box { h: .Fill, pad: ui.Insets { left: 12.0, top: 8.0, bottom: 30.0 } }) { mut v =>
-        v.rect("a", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: off, to: light }) }) })
-        v.rect("b", ui.Box { w: .Fixed(8.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: light, to: off }) }) })
-    }
 }
 
 /// The media folders, the filters and earlier runs. A failed run stands out by going pale.

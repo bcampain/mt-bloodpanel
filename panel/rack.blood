@@ -1,0 +1,244 @@
+/// The tubes in their stand, seen from slightly above like the app icon: every circle is the same
+/// flat ellipse, `FLAT` times as tall as it is wide.
+///
+/// Everything here is lines, curves and rectangles. Blood's canvas also has triangles, but its
+/// fallback for browsers without a GPU (any page over plain HTTP) doesn't draw them.
+namespace panel
+
+const FLAT: f32 = 0.23
+const TUBE_W: f32 = 70.0
+/// Room above a tube's mouth for the cap, and below its foot for the front of the stand.
+const CAP_ROOM: f32 = 32.0
+const FOOT: f32 = 34.0
+/// The gap a full tube leaves under its cap.
+const HEADROOM: f32 = 24.0
+/// A shelf's depth as it looks from here, how far its back edge steps in, and its front's height.
+const SHELF: f32 = 26.0
+const SHELF_IN: f32 = 12.0
+const LIP: f32 = 17.0
+const CORNER: f32 = 4.0
+const TUBE_GAP: f32 = 12.0
+
+/// The height of the whole stand for tubes `h` tall.
+pub fn rack_height(h: f32) -> f32 { CAP_ROOM + h + FOOT }
+
+/// Only a finished step gets a cap. Running, waiting, failed and cancelled ones stay open.
+pub fn capped(st: runs.Step) -> bool { st.status == "complete" }
+
+/// Half the width of an ellipse `dy` above or below its middle.
+priv fn chord(rx: f32, ry: f32, dy: f32) -> f32 {
+    let t = dy / ry
+    rx * std.f32.sqrt(std.num.max<f32>(1.0 - t * t, 0.0))
+}
+
+priv fn mix(a: u32, b: u32, t: f32) -> ui.Color { ui.Color.mix_srgb(rgb(a), rgb(b), ui.clamp01(t)) }
+
+/// Part of an ellipse's outline, in eighths of a turn. 0 is the right end, and 0 to 4 is the front.
+priv fn arc(mut c: ui.canvas.Ctx, x: f32, y: f32, rx: f32, ry: f32, eighths: (u64, u64), w: f32, ink: ui.Color) {
+    let cos: [f32; 9] = [1.0, 0.70711, 0.0, -0.70711, -1.0, -0.70711, 0.0, 0.70711, 1.0]
+    let sin: [f32; 9] = [0.0, 0.70711, 1.0, 0.70711, 0.0, -0.70711, -1.0, -0.70711, 0.0]
+    for k in eighths.0..eighths.1 {
+        let (ca, sa, cb, sb) = (cos[k], sin[k], cos[k + 1u64], sin[k + 1u64])
+        // Where the two ends' tangents meet. For an eighth of a turn that's 1 / cos(22.5°) out.
+        let ctrl = ui.canvas.Pt.new(x + rx * (ca + cb) * 0.58579, y + ry * (sa + sb) * 0.58579)
+        c.quad_bezier(ui.canvas.Pt.new(x + rx * ca, y + ry * sa), ctrl, ui.canvas.Pt.new(x + rx * cb, y + ry * sb), ui.canvas.StrokeStyle { width: w, ink })
+    }
+}
+
+/// A filled ellipse: rings that overlap from the edge inwards, so the edge stays smooth.
+priv fn disc(mut c: ui.canvas.Ctx, x: f32, y: f32, rx: f32, ink: ui.Color) {
+    let ry = rx * FLAT
+    if ry < 1.0 { return }
+    let w = std.num.min<f32>(ry, 4.0)
+    let inset = w / 2.0
+    while inset < ry {
+        arc(mut c, x, y, rx - inset, ry - inset, (0, 8), w, ink)
+        inset += w * 0.75
+    }
+    across(mut c, x - rx + ry, x + rx - ry, y, w, ink)
+}
+
+priv fn across(mut c: ui.canvas.Ctx, xa: f32, xb: f32, y: f32, w: f32, ink: ui.Color) {
+    if xb > xa { c.line(ui.canvas.Pt.new(xa, y), ui.canvas.Pt.new(xb, y), ui.canvas.StrokeStyle { width: w, ink }) }
+}
+
+/// The front of a shelf, light at the top and dark underneath.
+priv fn lip(mut c: ui.canvas.Ctx, width: f32, y: f32) {
+    for k in 0..(LIP * 2.0).to_u64() {
+        let at = k.to_f32() / 2.0
+        // The bottom corners are rounded.
+        let past = at + 0.5 - (LIP - CORNER)
+        let round = if past > 0.0 { CORNER - chord(CORNER, CORNER, past) } else { 0.0 }
+        let ink = if at < 7.0 { mix(0xe9e4e8u32, 0xb9b0b8u32, at / 7.0) } else { mix(0xb9b0b8u32, 0x7f747eu32, (at - 7.0) / 10.0) }
+        across(mut c, round, width - round, y + at + 0.25, 0.8, ink)
+    }
+}
+
+/// The top of a shelf, `y` being its middle. It leaves openings at `holes` for the tubes.
+priv fn shelf(mut c: ui.canvas.Ctx, width: f32, y: f32, holes: [f32]) {
+    for k in 0..SHELF.to_u64() {
+        let part = (k.to_f32() + 0.5) / SHELF
+        let dy = (part - 0.5) * SHELF
+        let edge = SHELF_IN * (1.0 - part)
+        let ink = mix(0xcfc6ceu32, 0xf6f2f5u32, part)
+        let rx = TUBE_W / 2.0 + 1.5
+        // Behind the middle a tube hides the opening's far edge, so the gap is as wide as the tube.
+        let half = if dy < 0.0 { rx } else { chord(rx, rx * FLAT, dy) }
+        let from = edge
+        for x in holes {
+            if half > 0.0 {
+                across(mut c, from, x - half, y + dy, 1.4, ink)
+                from = x + half
+            }
+        }
+        across(mut c, from, width - edge, y + dy, 1.4, ink)
+    }
+    // The rows step in at the slanted ends. One line along each makes them straight.
+    let (back, near) = (y - SHELF / 2.0, y + SHELF / 2.0)
+    let edge = ui.canvas.StrokeStyle { width: 1.6, ink: rgb(0xe3dce2u32) }
+    c.line(ui.canvas.Pt.new(SHELF_IN + 0.6, back), ui.canvas.Pt.new(0.6, near), edge)
+    c.line(ui.canvas.Pt.new(width - SHELF_IN - 0.6, back), ui.canvas.Pt.new(width - 0.6, near), edge)
+    for x in holes { arc(mut c, x, y, TUBE_W / 2.0 + 1.0, (TUBE_W / 2.0 + 1.0) * FLAT, (0, 4), 3.0, ui.Color.from_rgb(0x5d4650u32, 0.8)) }
+}
+
+/// The run's steps as tubes standing in a rack, with their names underneath.
+priv fn rack(mut v: ui.View<Msg>, s: Model, r: runs.Run, width: f32, h: f32, p: Palette) {
+    let n = r.steps.len()
+    if n == 0 { return }
+    let live = r.verdict() == .Running
+    let tall = rack_height(h)
+    let col = (width - TUBE_GAP * (n - 1u64).to_f32()) / n.to_f32()
+    let holes: Vec<f32> = []
+    for i in 0..n { holes.push((col + TUBE_GAP) * i.to_f32() + col / 2.0) }
+    let foot = CAP_ROOM + h
+    let rail = CAP_ROOM + h * 0.3
+    v.stack("rack", ui.Box { h: .Fixed(tall + NAMES_H) }) { mut v =>
+        v.canvas_static("back", ui.Size { w: width, h: tall }) { mut c =>
+            shelf(mut c, width, foot - 5.0, [])
+            for x in holes { disc(mut c, x, foot - 3.0, TUBE_W / 2.0 - 2.0, ui.Color.from_rgb(0xa2939eu32, 1.0)) }
+            // The posts, lit from the left.
+            for x in [5.0f32, width - 17.0] {
+                for k in 0..12u64 {
+                    let at = k.to_f32() / 11.0
+                    let ink = if at < 0.4 { mix(0x8d828cu32, 0xcfc7ceu32, at / 0.4) } else { mix(0xcfc7ceu32, 0x6d626cu32, (at - 0.4) / 0.6) }
+                    let px = x + k.to_f32() + 0.5
+                    c.line(ui.canvas.Pt.new(px, rail), ui.canvas.Pt.new(px, foot - 5.0), ui.canvas.StrokeStyle { width: 1.4, ink })
+                }
+            }
+        }
+        v.row("tubes", ui.Box { gap: TUBE_GAP }) { mut v =>
+            for i in 0..n { tube(mut v, r.steps[i], i, s.step() == i, live, h, p) }
+        }
+        v.canvas_static("front", ui.Size { w: width, h: tall }) { mut c =>
+            shelf(mut c, width, rail, holes)
+            lip(mut c, width, rail + SHELF / 2.0)
+            lip(mut c, width, foot - 5.0 + SHELF / 2.0)
+        }
+        // The buttons go on top, so a tap lands on them and not on the drawing.
+        v.row("buttons", ui.Box { gap: TUBE_GAP }) { mut v =>
+            let clear = ui.Color.clear()
+            for i in 0..n {
+                v.col_ix(i, ui.Box {}) { mut v =>
+                    let label = "${runs.step_name(r.steps[i].name)}, ${tally(r.steps[i], live)}. Read its log"
+                    v.button_box("b", label, .Fill, .Fixed(tall + NAMES_H), v.style(ui.Style { bg: .Some(clear), color: .Some(clear), radius: 14.0 }), .Pick(i))
+                }
+            }
+        }
+    }
+}
+
+/// One step: its tube, its name and its count.
+priv fn tube(mut v: ui.View<Msg>, st: runs.Step, i: u64, picked: bool, live: bool, h: f32, p: Palette) {
+    v.col_ix(i, ui.Box { align: .Center }) { mut v =>
+        v.decorative()
+        v.stack("art", ui.Box { w: .Fixed(TUBE_W + 14.0), h: .Fixed(rack_height(h)) }) { mut v =>
+            v.col("glass", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: CAP_ROOM } }) { mut v => glass(mut v, st, picked, h, p) }
+            v.canvas_static("top", ui.Size { w: TUBE_W + 14.0, h: CAP_ROOM + 20.0 }) { mut c =>
+                if capped(st) { cap(mut c) } else { mouth(mut c, picked, p) }
+            }
+        }
+        v.spacer("gap", .Fill, .Fixed(10.0))
+        boxed(mut v, "name", runs.step_name(st.name), 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 23.0, .Center)
+        boxed(mut v, "count", tally(st, live), 15.0, ui.FACE_REGULAR, if picked { p.ink } else { p.muted }, .Fill, 21.0, .Center)
+    }
+}
+
+/// An open tube's rim.
+priv fn mouth(mut c: ui.canvas.Ctx, picked: bool, p: Palette) {
+    let (x, rx) = (TUBE_W / 2.0 + 7.0, TUBE_W / 2.0 + 2.0)
+    disc(mut c, x, CAP_ROOM, rx, rgb(p.glass))
+    arc(mut c, x, CAP_ROOM, rx - 1.0, (rx - 1.0) * FLAT, (0, 8), if picked { 4.0 } else { 3.0 }, rgb(if picked { p.ink } else { p.rim }))
+}
+
+/// A plain stopper: a round side, a darker band where it grips the glass, and a flat top.
+priv fn cap(mut c: ui.canvas.Ctx) {
+    let (x, rx) = (TUBE_W / 2.0 + 7.0, TUBE_W / 2.0 + 5.0)
+    let ry = rx * FLAT
+    let (top, band, bottom) = (ry + 0.5, CAP_ROOM - 1.0, CAP_ROOM + 7.0)
+    for k in 0..40u64 {
+        let at = (k.to_f32() + 0.5) / 40.0
+        let dx = (at - 0.5) * 2.0 * rx
+        let sag = chord(ry, rx, dx)
+        let ink = if at < 0.28 { mix(0xb9a19du32, 0xfffaf8u32, at / 0.28) } else if at < 0.6 { mix(0xfffaf8u32, 0xead8d3u32, (at - 0.28) / 0.32) } else { mix(0xead8d3u32, 0x9c827eu32, (at - 0.6) / 0.4) }
+        let shade = ui.Color.mix_srgb(ink, rgb(0x4a1a28u32), 0.2)
+        c.line(ui.canvas.Pt.new(x + dx, top), ui.canvas.Pt.new(x + dx, band + sag), ui.canvas.StrokeStyle { width: 2.4, ink })
+        c.line(ui.canvas.Pt.new(x + dx, band + sag), ui.canvas.Pt.new(x + dx, bottom + sag), ui.canvas.StrokeStyle { width: 2.4, ink: shade })
+    }
+    disc(mut c, x, top, rx, rgb(0xfffaf8u32))
+    disc(mut c, x, top + 0.3, rx - 6.0, rgb(0xecdcd7u32))
+}
+
+/// The glass and what's in it. In a small run every band is a file. A big one gets ten bands, a
+/// tenth each, because 816 lines would just be a grey blur.
+priv fn glass(mut v: ui.View<Msg>, st: runs.Step, picked: bool, h: f32, p: Palette) {
+    let foot = TUBE_W / 2.0
+    let radii = ui.CornerRadii { tl: 0.0, tr: 0.0, bl: foot, br: foot }
+    let full = h - HEADROOM
+    let total = std.num.max(st.total, 1).to_f32()
+    let part: f32 = if st.total > 0 { std.num.min<f32>(st.done.to_f32() / total, 1.0) } else if st.status == "complete" { 1.0 } else { 0.0 }
+    // Failures and the file in progress stay visible however many files there are.
+    let bad: f32 = if st.failed > 0 { std.num.clamp<f32>(st.failed.to_f32() / total * full, 6.0, full) } else if st.status == "failed" && st.total == 0 { full } else { 0.0 }
+    let fresh: f32 = if st.status == "running" && st.done < st.total { std.num.max<f32>(full / total, 6.0) } else { 0.0 }
+    let bands: u64 = if st.total == 0 { 1 } else if st.total <= 24 { st.total } else { 10 }
+    let shell = v.style(ui.Style { bg: .Some(rgb(p.glass)), radii: .Some(radii), clip_children: true })
+    v.stack("glass", ui.Box { w: .Fixed(TUBE_W), h: .Fixed(h), style: shell }) { mut v =>
+        // A spring, so a finished file rises into the tube instead of jumping.
+        let level = std.num.clamp<f32>(v.spring("level", std.num.max<f32>(part * full - bad, 0.0), ui.motion.SETTLE), 0.0, full)
+        v.canvas_static("fluid", ui.Size { w: TUBE_W, h }) { mut c =>
+            // From the top layer down. Each one's rounded front hangs over the layer below it.
+            let y = h - level - bad - fresh
+            let over = ui.Color.clear()
+            for (depth, hex) in [(fresh, FRESH), (bad, p.failed), (level, BLOOD)] {
+                if depth <= 0.0 { continue }
+                let ink = rgb(hex)
+                c.line(ui.canvas.Pt.new(foot, y), ui.canvas.Pt.new(foot, h), ui.canvas.StrokeStyle { width: TUBE_W, ink })
+                // Near the foot the tube gets narrower, and so does the surface.
+                let deep = y - (h - foot)
+                let rx = if deep > 0.0 { chord(foot, foot, deep) } else { foot }
+                disc(mut c, foot, y, rx, if over.a > 0.0 { over } else { ui.Color.mix_srgb(ink, rgb(0xffffffu32), 0.35) })
+                over = ink
+                y += depth
+            }
+            for k in 1..bands {
+                let at = h - full * k.to_f32() / bands.to_f32()
+                let deep = at - (h - foot)
+                let rx = if deep > 0.0 { chord(foot, foot, deep) } else { foot }
+                arc(mut c, foot, at, rx, rx * FLAT, (0, 4), 1.5, ui.Color.from_rgb(p.ground, 0.7))
+            }
+        }
+        shine(mut v)
+        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: if picked { 2.5 } else { 1.5 }, border: .Some(rgb(if picked { p.ink } else { p.rim })), radii: .Some(radii), transition: .Snap }) })
+    }
+}
+
+/// Dark at both edges and a streak of light down one side, which is what makes a flat strip look round.
+priv fn shine(mut v: ui.View<Msg>) {
+    let (dark, none) = (ui.Color.from_rgb(0x14040au32, 0.55), ui.Color.from_rgb(0x14040au32, 0.0))
+    v.row("shade", ui.Box { h: .Fill, justify: .SpaceBetween }) { mut v =>
+        v.rect("l", ui.Box { w: .Fixed(12.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark, to: none }) }) })
+        v.rect("r", ui.Box { w: .Fixed(32.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: dark }) }) })
+    }
+    v.row("light", ui.Box { h: .Fill, pad: ui.Insets { left: 11.0, top: 20.0, bottom: 36.0 } }) { mut v =>
+        v.rect("a", ui.Box { w: .Fixed(8.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.36)), radius: 4.0 }) })
+    }
+}

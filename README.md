@@ -4,6 +4,8 @@
 
 A port of mt-dashboard to [Blood](https://github.com/anomalyco/blood), with a new interface drawn by Blood's own UI library. It shows media-tools runs live, with their history and logs. It only reads: it never changes your media or starts a job.
 
+Written mostly by Claude and reviewed by Bryce as a way to learn more about non-GC languages and how they handle ownership.
+
 ## Run it on the server
 
 ```sh
@@ -20,6 +22,7 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 | `server/store.blood` | Reads the manifests, the logs and the folder counts |
 | `server/main.blood` | The web server and its routes |
 | `panel/view.blood` | The screen: state, messages and drawing |
+| `panel/rack.blood` | The tubes and their stand |
 | `panel/exports.blood` | The functions the browser calls |
 | `web/page.js` | Fetches the data, formats times, and shows the log and the retry command |
 | `web/icon.svg` | The app icon. `icon/` draws it as PNGs during the build, using Blood's own SVG and image packages |
