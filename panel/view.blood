@@ -21,8 +21,8 @@ pub enum Msg {
     Kind(u64)
     /// Only the runs that had a problem, or all of them again.
     Trouble
-    /// Show more of the chart.
-    More
+    /// Another page of the chart, counted from 0.
+    Turn(u64)
 }
 
 pub struct Model {
@@ -33,7 +33,7 @@ pub struct Model {
     picked: Option<u64> = .None
     kind: u64 = 0
     trouble: bool = false
-    shown: u64 = PAGE
+    page: u64 = 0
     /// How much room the browser needs for the retry card and the log, which are HTML.
     slot: f32 = 0.0
     phase: u64 = 0
@@ -42,7 +42,6 @@ pub struct Model {
     still: bool = false
 }
 
-const PAGE: u64 = 8
 const KINDS: [str; 4] = ["", "tv", "movies", "clips"]
 const CHIP_UNITS: [f32; 5] = [4.0, 4.0, 6.0, 5.5, 6.5]
 const FILTERS: [str; 4] = ["All", "TV", "Movies", "Clips"]
@@ -82,7 +81,7 @@ const FILE_H: f32 = 26.0
 const ROW_H: f32 = 68.0
 const ROW_GAP: f32 = 6.0
 const CHART_TOP: f32 = 206.0
-const MORE_H: f32 = 60.0
+const PAGER_H: f32 = 60.0
 /// The small cap in a chart row.
 const CAP_W: f32 = 24.0
 const CAP_GAP: f32 = 12.0
@@ -120,16 +119,34 @@ fn Model.wants(s: Model, i: u64) -> bool {
     v == .Abnormal || v == .Critical || v == .Cancelled
 }
 
-/// The chart's rows as places in the full list, and how many there are without the "more" limit.
-pub fn Model.rows(s: Model) -> (Vec<u64>, u64) {
-    let out: Vec<u64> = []
-    let all: u64 = 0
-    for i in 0..s.data.runs.len() {
-        if !s.wants(i) { continue }
-        all += 1
-        if out.len() < s.shown { out.push(i) }
-    }
-    (move out, all)
+/// How many runs a page of the chart holds. Beside the tubes there's room for more, and eleven
+/// make the two columns the same height while a log is open.
+pub fn page_size(width: f32) -> u64 { if width >= WIDE { 11 } else { 8 } }
+
+/// One page of the chart: its runs as places in the full list, and where it is among the rest.
+pub struct Page {
+    rows: Vec<u64>
+    /// Counted from 0, and always one that exists, however the filters or the width change.
+    page: u64
+    pages: u64
+    all: u64
+}
+
+pub fn Model.chart_page(s: Model, width: f32) -> Page {
+    let size = page_size(width)
+    let all: Vec<u64> = []
+    for i in 0..s.data.runs.len() { if s.wants(i) { all.push(i) } }
+    let pages = std.num.max((all.len() + size - 1) / size, 1)
+    let page = std.num.min(s.page, pages - 1)
+    let rows: Vec<u64> = []
+    for i in page * size..std.num.min((page + 1) * size, all.len()) { rows.push(all[i]) }
+    Page { rows: move rows, page, pages, all: all.len() }
+}
+
+/// The height of the rows. A short last page keeps the full height, so the buttons stay put.
+priv fn rows_height(g: Page, width: f32) -> f32 {
+    let n = if g.pages > 1 { page_size(width) } else { std.num.max(g.rows.len(), 1) }
+    n.to_f32() * (ROW_H + ROW_GAP)
 }
 
 priv fn tube_height(width: f32) -> f32 { if width >= WIDE { 300.0 } else { 252.0 } }
@@ -153,9 +170,8 @@ pub fn Model.slot_top(s: Model, width: f32) -> f32 {
 
 /// How tall the whole canvas has to be.
 pub fn Model.height(s: Model, width: f32) -> f32 {
-    let (rows, all) = s.rows()
-    let n = std.num.max(rows.len(), 1)
-    let chart = CHART_TOP + n.to_f32() * (ROW_H + ROW_GAP) + if all > rows.len() { MORE_H } else { 0.0 }
+    let g = s.chart_page(width)
+    let chart = CHART_TOP + rows_height(g, width) + if g.pages > 1 { PAGER_H } else { 0.0 }
     let left = s.slot_top(width) + s.slot
     if width >= WIDE { std.num.max<f32>(left, TOP + HEAD_H + chart) + BOTTOM } else { left + 32.0 + chart + BOTTOM }
 }
@@ -181,13 +197,13 @@ impl ui.App<Msg> for Model {
             }
             .Kind(k) => {
                 s.kind = k
-                s.shown = PAGE
+                s.page = 0
             }
             .Trouble => {
                 s.trouble = !s.trouble
-                s.shown = PAGE
+                s.page = 0
             }
-            .More => s.shown += 16
+            .Turn(n) => s.page = n
         }
         // The heart beats only while a live run is on screen, and so does the redrawing.
         if s.live() && !s.beating && !s.still {
@@ -374,15 +390,33 @@ priv fn chart(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32) {
             for k in 0..4u64 { chip(mut v, k, FILTERS[k], s.kind == k, .Kind(k), CHIP_UNITS[k] * unit, KINDS[k], p) }
             chip(mut v, 4, "Trouble", s.trouble, .Trouble, CHIP_UNITS[4] * unit, "", p)
         }
-        let (rows, all) = s.rows()
-        if rows.is_empty() { boxed(mut v, "none", if s.loaded { "No runs match" } else { "" }, 17.0, ui.FACE_REGULAR, p.muted, .Fill, ROW_H, .Left) }
-        v.col("rows", ui.Box { gap: ROW_GAP }) { mut v =>
-            for i in rows { patient(mut v, s, i, p, width) }
+        let g = s.chart_page(v.width())
+        if g.rows.is_empty() { boxed(mut v, "none", if s.loaded { "No runs match" } else { "" }, 17.0, ui.FACE_REGULAR, p.muted, .Fill, ROW_H, .Left) } else {
+            v.col("rows", ui.Box { gap: ROW_GAP, h: .Fixed(rows_height(g, v.width())) }) { mut v =>
+                for i in g.rows { patient(mut v, s, i, p, width) }
+            }
         }
-        if all > rows.len() {
-            v.spacer("s", .Fill, .Fixed(12.0))
-            let st = v.style(ui.Style { bg: .Some(rgb(p.card)), color: .Some(rgb(p.ink)), radius: 12.0, font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center) })
-            v.button_box("more", "Show more, ${all - rows.len()} left", .Fill, .Fixed(48.0), st, .More)
+        if g.pages > 1 { pager(mut v, g, p) }
+    }
+}
+
+/// "Newer", where you are, and "Older".
+priv fn pager(mut v: ui.View<Msg>, g: Page, p: Palette) {
+    v.row("pager", ui.Box { h: .Fixed(PAGER_H), align: .End, gap: 8.0 }) { mut v =>
+        turn(mut v, "newer", "Newer", if g.page > 0 { .Some(g.page - 1) } else { .None }, p)
+        boxed(mut v, "where", "${g.page + 1} of ${g.pages}", 15.0, ui.FACE_REGULAR, p.muted, .Fill, 48.0, .Center)
+        turn(mut v, "older", "Older", if g.page + 1 < g.pages { .Some(g.page + 1) } else { .None }, p)
+    }
+}
+
+/// A button to another page. At either end there's nowhere to go, so it's only a faint word.
+priv fn turn(mut v: ui.View<Msg>, key: str, label: str, to: Option<u64>, p: Palette) {
+    v.stack(key, ui.Box { w: .Fixed(104.0), h: .Fixed(48.0) }) { mut v =>
+        let font = ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center)
+        if to is .Some(n) {
+            v.button_box("go", label, .Fill, .Fixed(48.0), v.style(ui.Style { bg: .Some(rgb(p.card)), color: .Some(rgb(p.ink)), radius: 12.0, font }), .Turn(n))
+        } else {
+            v.text_box("end", label, .Fill, .Fixed(48.0), v.style(ui.Style { color: .Some(ui.Color.from_rgb(p.muted, 0.45)), font }))
         }
     }
 }
