@@ -1,0 +1,37 @@
+/// Draws the icon once per size: `icon web/icon.svg dist/web`.
+namespace icon
+
+/// 180 is the iPhone and iPad Home Screen, 192 and 512 are for Android and desktop, 32 is a tab.
+const SIZES: [u32; 4] = [180, 192, 512, 32]
+
+/// The drawing as a square PNG, `size` pixels a side.
+pub fn png(drawing: [u8], size: u32) -> Vec<u8> fails { svg.Error, image.Error } {
+    let s = svg.render(drawing, size.to_u64(), size.to_u64())?
+    image.png_encode(image.Image { w: size, h: size, pixels: move s.pixels })?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: icon DRAWING.svg FOLDER")
+            return 2
+        }
+        try {
+            let drawing = std.sys.Fs.read(args[0])?
+            for size in SIZES { std.sys.Fs.write("${args[1]}/icon-$size.png", png(drawing, size)?)? }
+            0
+        } catch {
+            std.sys.IoError { .. } => failed("couldn't read the drawing or write to the folder")
+            svg.Error.LimitExceeded | svg.Error.InvalidDimension => failed("couldn't draw it")
+            svg.Error.CanvasTooLarge { .. } => failed("couldn't draw it")
+            image.Error.Malformed | image.Error.Unsupported => failed("couldn't save the PNG")
+            image.Error.PixelLimit { .. } => failed("couldn't save the PNG")
+        }
+    }
+}
+
+fn failed(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("icon: $why")
+    1
+}

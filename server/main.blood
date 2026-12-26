@@ -17,6 +17,8 @@ pub fn content_type(name: str) -> Option<str> {
         "page.js" | "host.js" | "window.js" | "render.js" | "editor.js" | "abi.js" | "trap.js" => .Some("text/javascript; charset=utf-8")
         "surface.wasm" => .Some("application/wasm")
         "ui.wgsl" => .Some("text/plain; charset=utf-8")
+        "app.webmanifest" => .Some("application/manifest+json")
+        "icon-32.png" | "icon-180.png" | "icon-192.png" | "icon-512.png" => .Some("image/png")
         _ => .None
     }
 }

@@ -22,6 +22,7 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 | `panel/view.blood` | The screen: state, messages and drawing |
 | `panel/exports.blood` | The functions the browser calls |
 | `web/page.js` | Fetches the data, formats times, and shows the log and the retry command |
+| `web/icon.svg` | The app icon. `icon/` draws it as PNGs during the build, using Blood's own SVG and image packages |
 | `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with three small additions marked `BloodPanel:` |
 | `*_tests.blood` | Tests. Run them with `blood test` |
 
@@ -37,4 +38,5 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 
 - **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the three additions back.
 - **Heights are added up by hand.** The page scrolls the canvas, so `Model.height` in `panel/view.blood` has to match what's drawn. If you change a height there, use the constants.
+- **On iPhone and iPad,** open the page in Safari and choose Share, then Add to Home Screen. iOS keeps the icon from that moment, so after changing it, remove the app and add it again.
 - **There's no login.** Keep it on your home network.

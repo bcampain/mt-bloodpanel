@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <!-- BloodPanel's icon: a rack of three tubes, like the panel itself. Done, under way, not started.
+       icon/main.blood turns it into the PNG sizes phones want. Everything is centered on x = 512.
+       It's seen from slightly above, so every circle is the same flat ellipse: 0.23 as tall as it is wide.
+       Blood's SVG renderer has no blurs, masks or radial gradients, so soft edges are stacked shapes. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c1626"/><stop offset="1" stop-color="#23080f"/></linearGradient>
+    <linearGradient id="glass"><stop offset="0" stop-color="#fff" stop-opacity="0.38"/><stop offset="0.25" stop-color="#fff" stop-opacity="0.14"/><stop offset="0.75" stop-color="#fff" stop-opacity="0.10"/><stop offset="1" stop-color="#fff" stop-opacity="0.30"/></linearGradient>
+    <linearGradient id="blood"><stop offset="0" stop-color="#b3152d"/><stop offset="0.28" stop-color="#ff4a64"/><stop offset="0.58" stop-color="#e3253f"/><stop offset="1" stop-color="#8c1024"/></linearGradient>
+    <linearGradient id="surface"><stop offset="0" stop-color="#ffb3bc"/><stop offset="0.6" stop-color="#ff7485"/><stop offset="1" stop-color="#e24a60"/></linearGradient>
+    <linearGradient id="cap"><stop offset="0" stop-color="#b9a19d"/><stop offset="0.28" stop-color="#fffaf8"/><stop offset="0.6" stop-color="#ead8d3"/><stop offset="1" stop-color="#9c827e"/></linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e4e8"/><stop offset="0.45" stop-color="#b9b0b8"/><stop offset="1" stop-color="#7f747e"/></linearGradient>
+    <linearGradient id="post"><stop offset="0" stop-color="#8d828c"/><stop offset="0.4" stop-color="#cfc7ce"/><stop offset="1" stop-color="#6d626c"/></linearGradient>
+    <linearGradient id="shelf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d6ced5"/><stop offset="1" stop-color="#f6f2f5"/></linearGradient>
+    <!-- One tube, 192 wide, drawn from the middle of its mouth's left edge. -->
+    <g id="back"><path d="M0 0H192V494A96 96 0 0 1 0 494Z" fill="#54202f"/></g>
+    <g id="front">
+      <path d="M0 0H192V494A96 96 0 0 1 0 494Z" fill="url(#glass)"/>
+      <path d="M0 0H192V494A96 96 0 0 1 0 494Z" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="10"/>
+      <rect x="30" y="58" width="24" height="436" rx="12" fill="#fff" fill-opacity="0.55"/>
+    </g>
+    <g id="mouth">
+      <ellipse cx="96" cy="0" rx="104" ry="24" fill="#54202f"/>
+      <ellipse cx="96" cy="0" rx="99" ry="23" fill="none" stroke="#f3dfe0" stroke-width="11"/>
+    </g>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#ground)"/>
+
+  <!-- shadow on the bench -->
+  <g fill="#0d0206">
+    <ellipse cx="512" cy="884" rx="430" ry="34" fill-opacity="0.18"/>
+    <ellipse cx="512" cy="884" rx="410" ry="24" fill-opacity="0.24"/>
+  </g>
+
+  <!-- the bottom shelf's top, and the posts -->
+  <path d="M112 768H912L944 838H80Z" fill="url(#shelf)"/>
+  <g fill="#5d4650" fill-opacity="0.45">
+    <ellipse cx="268" cy="808" rx="84" ry="19"/>
+    <ellipse cx="512" cy="808" rx="84" ry="19"/>
+    <ellipse cx="756" cy="808" rx="84" ry="19"/>
+  </g>
+  <rect x="100" y="420" width="40" height="386" fill="url(#post)"/>
+  <rect x="884" y="420" width="40" height="386" fill="url(#post)"/>
+
+  <!-- 1: filled and capped -->
+  <g transform="translate(172 226)">
+    <use xlink:href="#back"/>
+    <path d="M14 78H178V494A82 82 0 0 1 14 494Z" fill="url(#blood)"/>
+    <ellipse cx="96" cy="78" rx="82" ry="19" fill="url(#surface)"/>
+    <use xlink:href="#front"/>
+    <path d="M-14 -72V30A110 25 0 0 0 206 30V-72Z" fill="url(#cap)"/>
+    <path d="M-14 4V30A110 25 0 0 0 206 30V4A110 25 0 0 1 -14 4Z" fill="#4a1a28" fill-opacity="0.2"/>
+    <ellipse cx="96" cy="-72" rx="110" ry="25" fill="#fffaf8"/>
+    <ellipse cx="96" cy="-71" rx="92" ry="21" fill="#ecdcd7"/>
+  </g>
+
+  <!-- 2: partly filled, open -->
+  <g transform="translate(416 226)">
+    <use xlink:href="#back"/>
+    <path d="M14 330H178V494A82 82 0 0 1 14 494Z" fill="url(#blood)"/>
+    <ellipse cx="96" cy="330" rx="82" ry="19" fill="url(#surface)"/>
+    <use xlink:href="#front"/>
+    <use xlink:href="#mouth"/>
+  </g>
+
+  <!-- 3: empty, open -->
+  <g transform="translate(660 226)">
+    <use xlink:href="#back"/>
+    <use xlink:href="#front"/>
+    <use xlink:href="#mouth"/>
+  </g>
+
+  <!-- the front of the bottom shelf -->
+  <path d="M80 837H944V876A12 12 0 0 1 932 888H92A12 12 0 0 1 80 876Z" fill="url(#steel)"/>
+
+  <!-- the top shelf, with openings the tubes pass through -->
+  <path d="M112 368H912L944 438H80ZM168 402A100 23 0 0 0 368 402V368H168ZM412 402A100 23 0 0 0 612 402V368H412ZM656 402A100 23 0 0 0 856 402V368H656Z" fill="url(#shelf)" fill-rule="evenodd"/>
+  <path d="M168 402A100 23 0 0 0 368 402M412 402A100 23 0 0 0 612 402M656 402A100 23 0 0 0 856 402" fill="none" stroke="#5d4650" stroke-opacity="0.75" stroke-width="9"/>
+  <path d="M80 437H944V472A12 12 0 0 1 932 484H92A12 12 0 0 1 80 472Z" fill="url(#steel)"/>
+</svg>
