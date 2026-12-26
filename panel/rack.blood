@@ -68,7 +68,7 @@ priv fn rack(mut v: ui.View<Msg>, s: Model, r: runs.Run, width: f32, h: f32, p: 
             bar(mut c, width, rail)
         }
         v.row("tubes", ui.Box { gap: TUBE_GAP }) { mut v =>
-            for i in 0..n { tube(mut v, r.steps[i], i, s.step() == i, live, h, p) }
+            for i in 0..n { tube(mut v, r.steps[i], r.kind, i, s.step() == i, live, h, p) }
         }
         v.canvas_static("front", ui.Size { w: width, h: tall }) { mut c => bar(mut c, width, base) }
         // The buttons go on top, so a tap lands on them and not on the drawing.
@@ -85,14 +85,16 @@ priv fn rack(mut v: ui.View<Msg>, s: Model, r: runs.Run, width: f32, h: f32, p: 
 }
 
 /// One step: its tube, its name and its count. The picked one, whose log is open, is lifted.
-priv fn tube(mut v: ui.View<Msg>, st: runs.Step, i: u64, picked: bool, live: bool, h: f32, p: Palette) {
+priv fn tube(mut v: ui.View<Msg>, st: runs.Step, kind: str, i: u64, picked: bool, live: bool, h: f32, p: Palette) {
     v.col_ix(i, ui.Box { align: .Center }) { mut v =>
         v.decorative()
         let up = v.spring("up", if picked { LIFT } else { 0.0 }, ui.motion.SETTLE)
         v.col("art", ui.Box { h: .Fixed(rack_height(h)), align: .Center, pad: ui.Insets { top: LIFT - up } }) { mut v =>
             v.stack("tube", ui.Box { w: .Fixed(TUBE_W + 14.0), h: .Fixed(CAP_ROOM + h) }) { mut v =>
                 v.col("glass", ui.Box { align: .Center, pad: ui.Insets { top: CAP_ROOM } }) { mut v => glass(mut v, st, h, p) }
-                if capped(st) { cap(mut v) } else { mouth(mut v, p) }
+                if capped(st) {
+                    v.col("on", ui.Box { align: .Center }) { mut v => cap(mut v, TUBE_W + 12.0, CAP_ROOM + 8.0, kind) }
+                } else { mouth(mut v, p) }
             }
         }
         v.spacer("gap", .Fill, .Fixed(10.0))
@@ -118,17 +120,25 @@ priv fn mouth(mut v: ui.View<Msg>, p: Palette) {
     }
 }
 
-/// A plain stopper, lit from the left, with a darker band where it grips the glass.
-priv fn cap(mut v: ui.View<Msg>) {
-    v.col("cap", ui.Box { align: .Center }) { mut v =>
-        v.stack("body", ui.Box { w: .Fixed(TUBE_W + 12.0), h: .Fixed(CAP_ROOM + 8.0), style: v.style(ui.Style { radius: 7.0, clip_children: true }) }) { mut v =>
-            v.row("round", ui.Box { h: .Fill }) { mut v =>
-                v.rect("a", ui.Box { w: .Fixed(24.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0xb9a19du32), to: rgb(0xfffaf8u32) }) }) })
-                v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0xfffaf8u32), to: rgb(0xa58b87u32) }) }) })
-            }
-            v.col("grip", ui.Box { h: .Fill, justify: .End }) { mut v =>
-                v.rect("g", ui.Box { h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x4a1a28u32, 0.24)) }) })
-            }
+/// The color of a media type, shared by the caps, the chart and the filters.
+pub fn hue(kind: str) -> u32 {
+    if kind == "tv" { 0x6aa9f5u32 } else if kind == "movies" { 0xb488f0u32 } else if kind == "clips" { 0x68cd86u32 } else { 0xdccac5u32 }
+}
+
+/// A stopper in the color of its media type, lit from the left, with a darker band where it grips
+/// the glass. The chart uses a small one.
+priv fn cap(mut v: ui.View<Msg>, w: f32, h: f32, kind: str) {
+    let base = rgb(hue(kind))
+    let (dark, light) = (rgb(0x1a0710u32), rgb(0xffffffu32))
+    let shine = ui.Color.mix_srgb(base, light, 0.6)
+    v.stack("cap", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: std.num.min<f32>(h * 0.22, 7.0), clip_children: true }) }) { mut v =>
+        v.row("round", ui.Box { h: .Fill }) { mut v =>
+            // A whole number of points, or a seam shows between the halves.
+            v.rect("a", ui.Box { w: .Fixed((w * 0.3).to_u64().to_f32()), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.mix_srgb(base, dark, 0.22), to: shine }) }) })
+            v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shine, to: ui.Color.mix_srgb(base, dark, 0.38) }) }) })
+        }
+        v.col("grip", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            v.rect("g", ui.Box { h: .Fixed(h * 0.22), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x1a0710u32, 0.26)) }) })
         }
     }
 }
