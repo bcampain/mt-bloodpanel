@@ -57,11 +57,11 @@ test "the heart beats once per frame, and only for a live run" {
 test "filters narrow the chart" {
     let s = sample()
     let _ = send(mut s, .Kind(1))
-    assert s.rows().1 == 2
+    assert s.chart_page(390.0).all == 2
     let _ = send(mut s, .Trouble)
-    assert s.rows().1 == 0
+    assert s.chart_page(390.0).all == 0
     let _ = send(mut s, .Kind(0))
-    assert s.rows().1 == 1
+    assert s.chart_page(390.0).all == 1
 }
 
 test "words fit and read well" {
@@ -86,4 +86,23 @@ test "every media type has its own color and name" {
     for i in 0..4u64 { for j in 0..i { assert hue(kinds[i]) != hue(kinds[j]) } }
     assert kind_name("movies") == "Movies, "
     assert kind_name("something new") == ""
+}
+
+test "the chart turns its pages and never lands on an empty one" {
+    let s = Model { loaded: true }
+    for i in 0..20u64 { s.data.runs.push(a_run("$i", if i < 3 { "movies" } else { "tv" }, "complete", [])) }
+    // Eight to a page on a phone: 8, 8 and 4.
+    assert s.chart_page(390.0).pages == 3
+    let tall = s.height(390.0)
+    let _ = send(mut s, .Turn(2))
+    assert s.chart_page(390.0).rows == [16, 17, 18, 19]
+    // The short last page is as tall as the others, so the buttons don't move.
+    assert s.height(390.0) == tall
+    // Turned sideways there are only two pages, so the third becomes the last.
+    assert s.chart_page(1000.0).page == 1
+    assert s.chart_page(1000.0).rows[0] == 11
+    // A filter starts again from the newest.
+    let _ = send(mut s, .Kind(2))
+    assert s.chart_page(390.0).rows == [0, 1, 2]
+    assert s.chart_page(390.0).pages == 1
 }
