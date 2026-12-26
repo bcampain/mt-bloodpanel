@@ -14,6 +14,23 @@ docker compose up -d --build
 
 Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 
+## HTTPS, for Tailscale devices only
+
+Optional. A second container, Caddy, serves `https://bloodpanel.campain.me` on the server's Tailscale address. The name is public, but only devices on the tailnet can connect to it. Nothing needs to be opened on the router.
+
+1. In Cloudflare, add an `A` record for `bloodpanel` with the address `tailscale ip -4` prints. Set it to **DNS only**.
+2. Create a Cloudflare API token for this one domain with **Zone Read** and **DNS Write**.
+3. Add these to `.env`, which stays out of git:
+
+   ```sh
+   COMPOSE_PROFILES=https
+   TAILSCALE_IP=100.x.x.x
+   CF_API_TOKEN=...
+   ```
+4. Run `docker compose up -d --build`, then `docker compose logs -f caddy` until it says `certificate obtained successfully`. Caddy renews it by itself.
+
+If the page doesn't load, check that Tailscale is on, and that a firewall on the server isn't blocking port 443. With `ufw`, that's `sudo ufw allow in on tailscale0 to any port 443 proto tcp`.
+
 ## Where things are
 
 | Path | What it is |
@@ -26,7 +43,8 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 | `panel/exports.blood` | The functions the browser calls |
 | `web/page.js` | Fetches the data, formats times, and shows the log and the retry command |
 | `web/icon.svg` | The app icon. `icon/` draws it as PNGs during the build, using Blood's own SVG and image packages |
-| `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with three small additions marked `BloodPanel:` |
+| `caddy/` | The HTTPS proxy: its image and its settings |
+| `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with four small additions marked `BloodPanel:` |
 | `*_tests.blood` | Tests. Run them with `blood test` |
 
 ## The API
@@ -39,7 +57,8 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 
 ## Good to know
 
-- **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the three additions back.
+- **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the four additions back.
 - **Heights are added up by hand.** The page scrolls the canvas, so `Model.height` in `panel/view.blood` has to match what's drawn. If you change a height, use the constants there, or `rack_height` in `panel/rack.blood` for the tubes.
 - **On iPhone and iPad,** open the page in Safari and choose Share, then Add to Home Screen. iOS keeps the icon from that moment, so after changing it, remove the app and add it again.
+- **It doesn't use the GPU yet.** Over HTTPS it could, but the glass looks greyer there. Add `?gpu` to the address to compare.
 - **There's no login.** Keep it on your home network.
