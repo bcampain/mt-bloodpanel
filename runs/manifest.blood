@@ -23,6 +23,8 @@ pub struct Manifest {
 pub struct ManifestStep {
     pub name: str
     pub status: str = "pending"
+    pub started_at: Option<str>
+    pub completed_at: Option<str>
     pub file_progress: Option<Progress>
 }
 
@@ -33,7 +35,6 @@ pub struct Progress {
     pub failed_files: u64 = 0
     pub skipped_files: u64 = 0
     pub inherited_files: u64 = 0
-    pub current_file: Option<str>
     pub files: Vec<FileJob> = []
 }
 
@@ -41,4 +42,12 @@ pub struct Progress {
 pub struct FileJob {
     pub input_path: str = ""
     pub status: str = ""
+    pub exit_code: Option<u64>
+    pub started_at: Option<str>
+    pub completed_at: Option<str>
+    /// Why it failed. Runs from before media-tools recorded this don't have it.
+    pub error: Option<str>
+    /// The file before and after HandBrake. Only for files that HandBrake encoded in this run.
+    pub input_bytes: Option<u64>
+    pub output_bytes: Option<u64>
 }

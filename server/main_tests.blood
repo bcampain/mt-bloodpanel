@@ -23,7 +23,7 @@ test "pages, unknown files and unknown runs get the right answers" {
         assert home.status == 200
         assert home.content_type == "text/html; charset=utf-8"
         assert http.call(.Get, "/icon-180.png").content_type == "image/png"
-        for bad in ["/secret.txt", "/surface.wasm", "/..%2fsecret.txt", "/api/log/8/pipeline", "/api/log/7/nope", "/api/log/..%2f7/pipeline"] {
+        for bad in ["/secret.txt", "/surface.wasm", "/..%2fsecret.txt", "/api/log/8/pipeline", "/api/log/7/nope", "/api/log/..%2f7/pipeline", "/api/report/8/promote", "/api/report/7/nope", "/api/report/..%2f7/promote"] {
             assert http.call(.Get, bad).status == 404
         }
         // A manifest that points outside the log folder still can't: only the file name is used.

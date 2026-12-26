@@ -1,0 +1,349 @@
+/// The lab report: one step of one run, read for you.
+///
+/// The server makes this from the manifest, so the browser gets sentences and numbers instead of a
+/// log. It holds spans of time, not clock times, because only the browser knows your time zone.
+namespace runs
+
+/// How many files the list under the report names.
+const LISTED: u64 = 3
+/// Fewer files than this on either side is too few to call a change of pace.
+const STRETCH: u64 = 8
+/// How much slower or faster files must get before it's worth a sentence.
+const JUMP: f64 = 1.5
+/// Live runs judge the pace by the latest files, because that's what the rest will look like.
+const LATEST: u64 = 20
+/// A failure this quick means the tool never got going.
+const AT_ONCE: u64 = 5
+
+@derive(std.Json)
+pub struct Stat { pub value: str, pub label: str, pub bad: bool = false }
+
+/// One bar of the chart: seconds, and what happened (0 done, 1 failed, 2 running).
+@derive(std.Json, Copy, Eq)
+pub struct Bar { pub s: u64, pub k: u64 }
+
+@derive(std.Json)
+pub struct Item { pub name: str, pub note: str, pub bad: bool = false }
+
+/// The file being worked on.
+@derive(std.Json)
+pub struct Now { pub place: u64, pub name: str, pub started_at: str, pub usual: u64 }
+
+@derive(std.Json)
+pub struct Report {
+    pub step: str
+    pub live: bool = false
+    pub started_at: str = ""
+    /// What you'd want to know if you read only one line.
+    pub verdict: str = ""
+    pub note: str = ""
+    pub stats: Vec<Stat> = []
+    pub bars: Vec<Bar> = []
+    /// The line across the chart, in seconds. 0 for none.
+    pub usual: u64 = 0
+    pub chart_from: str = ""
+    pub chart_note: str = ""
+    pub list_title: str = ""
+    pub list: Vec<Item> = []
+    /// How many more the list would have.
+    pub more: u64 = 0
+    pub now: Option<Now>
+    /// Seconds until this step is done. 0 when we can't tell.
+    pub left: u64 = 0
+}
+
+/// How loud the files of a Normalize step were before, and what they were set to.
+@derive(Copy, Eq, Show)
+pub struct Loudness { pub quietest: i64, pub loudest: i64, pub target: i64 }
+
+/// A place where the files start taking much longer, or much less long.
+@derive(Copy, Eq, Show)
+pub struct Shift { pub at: u64, pub before: u64, pub after: u64 }
+
+/// A finished file with a known time.
+struct Timed { name: str, secs: u64, failed: bool }
+
+/// `now` is in seconds since 1970, for how long a live step has been going.
+pub fn Report.of(m: Manifest, step: str, loud: Option<Loudness>, now: u64) -> Option<Report> {
+    for s in m.steps { if s.name == step { return .Some(report(m, s, loud, now)) } }
+    .None
+}
+
+priv fn report(m: Manifest, s: ManifestStep, loud: Option<Loudness>, now: u64) -> Report {
+    let live = m.status == "running" && (s.status == "running" || s.status == "pending")
+    let out = Report { step: s.name.clone(), live, started_at: text_or_empty(s.started_at), now: .None }
+    if s.status == "pending" {
+        waiting(m, s.name, live, mut out)
+        return out
+    }
+    let .Some(p) = s.file_progress else {
+        out.verdict = no_files(s)
+        return out
+    }
+    let done: Vec<Timed> = []
+    let failed: Vec<Item> = []
+    let (quick, sized, before, after, kept) = (true, 0u64, 0u64, 0u64, p.inherited_files)
+    for i in 0..p.files.len() {
+        let f = p.files[i]
+        let secs = between(f.started_at, f.completed_at)
+        let bad = f.status == "failed"
+        if bad {
+            if (secs ?? AT_ONCE) >= AT_ONCE { quick = false }
+            failed.push(Item { name: short_name(f.input_path), note: reason(f), bad: true })
+        }
+        if f.status == "complete" || bad { if secs is .Some(n) { done.push(Timed { name: short_name(f.input_path), secs: n, failed: bad }) } }
+        if f.status == "running" && live {
+            out.now = .Some(Now { place: i + 1, name: short_name(f.input_path), started_at: text_or_empty(f.started_at), usual: 0 })
+        }
+        if f.input_bytes is .Some(a) { if f.output_bytes is .Some(b) { if a > 0 {
+            before += a
+            after += b
+            sized += 1
+        } } }
+    }
+    let good: Vec<u64> = []
+    for t in done { if !t.failed { good.push(t.secs) } }
+    let shift = change_of_pace(good)
+    let usual = if live && good.len() > LATEST { median(good[good.len() - LATEST..good.len()]) } else { median(good) }
+    let finished = p.processed_files - std.num.min(p.failed_files, p.processed_files)
+
+    out.verdict = verdict(m, s, p, good, shift, done, failed, quick, loud)
+    out.stats.push(Stat { value: "${p.failed_files}", label: "Failed", bad: p.failed_files > 0 })
+    let fresh = finished - std.num.min(kept, finished)
+    if live { out.stats.push(Stat { value: "$finished", label: "of ${p.total_files} done" }) }
+    else if fresh > 0 || kept == 0 { out.stats.push(Stat { value: "$fresh", label: verb(s.name) }) }
+    if kept > 0 { out.stats.push(Stat { value: "$kept", label: "Kept" }) }
+
+    if live && usual > 0 && s.name != "promote" {
+        let rest = p.total_files - std.num.min(p.processed_files, p.total_files)
+        out.left = rest * usual
+        // What the current file has already had doesn't have to be done again.
+        if out.now is .Some(n) { out.left -= std.num.min(std.num.min(since(n.started_at, now), usual), out.left) }
+        if out.left > 0 { out.stats.push(Stat { value: about(out.left), label: "Left" }) }
+    }
+    if !live { if between(s.started_at, s.completed_at) is .Some(n) { out.stats.push(Stat { value: span(n), label: "Total time" }) } }
+    if sized > 0 && after < before { out.stats.push(Stat { value: "${100 - after * 100 / before}%", label: "Smaller" }) }
+    if out.now is .Some(n) { out.now = .Some(Now { place: n.place, name: n.name.clone(), started_at: n.started_at.clone(), usual }) }
+
+    // Copying to the library takes about a second a file, so its times say nothing.
+    if done.len() >= 3 && s.name != "promote" {
+        for t in done { out.bars.push(Bar { s: t.secs, k: if t.failed { 1 } else { 0 } }) }
+        if out.now is .Some(n) { out.bars.push(Bar { s: since(n.started_at, now), k: 2 }) }
+        out.chart_from = if season(done[0].name) is .Some(n) { if n == 0 { "Specials" } else { "Season $n" } } else { "First file" }
+        if usual > 0 { out.chart_note = if live { "Now ${span(usual)} each" } else { "Usually ${span(usual)} each" } }
+        if !shift.is_some() { out.usual = usual }
+    }
+    if !failed.is_empty() {
+        out.list_title = "Abnormal files"
+        for i in 0..std.num.min(failed.len(), LISTED) { out.list.push(failed[i].clone()) }
+        out.more = failed.len() - out.list.len()
+    } else if good.len() > 3 && s.name != "promote" && !shift.is_some() {
+        slow_files(done, usual, mut out)
+    }
+    out
+}
+
+/// Files that took over twice as long as usual, slowest first.
+priv fn slow_files(done: Vec<Timed>, usual: u64, mut out: Report) {
+    let slow: Vec<u64> = []
+    for i in 0..done.len() { if usual >= 10 && done[i].secs > usual * 2 { slow.push(i) } }
+    if slow.is_empty() { return }
+    slow.sort_by { a, b => std.Ord.cmp(done[b].secs, done[a].secs) }
+    out.list_title = "Much slower than usual"
+    for i in 0..std.num.min(slow.len(), LISTED) { out.list.push(Item { name: done[slow[i]].name.clone(), note: span(done[slow[i]].secs) }) }
+    out.more = slow.len() - out.list.len()
+}
+
+priv fn waiting(m: Manifest, step: str, live: bool, mut out: Report) {
+    let name = step_name(step)
+    if !live {
+        out.verdict = "$name never started."
+        out.note = if m.status == "cancelled" { "The run was cancelled before it got here." } else { "The run stopped before it got here." }
+        return
+    }
+    let before = ""
+    for s in m.steps {
+        if s.name == step { break }
+        if s.status == "running" || s.status == "pending" { before = step_name(s.name) }
+    }
+    out.verdict = if before.is_empty() { "$name is about to start." } else { "Waiting for $before to finish." }
+}
+
+/// The oldest runs didn't record their files.
+priv fn no_files(s: ManifestStep) -> str {
+    let name = step_name(s.name)
+    match s.status {
+        "running" => "$name is getting ready."
+        "failed" => "$name failed. The full log says why."
+        "cancelled" => "$name was stopped."
+        _ => "$name finished."
+    }
+}
+
+/// The one line to read. What went wrong comes first, then what changed, then what was done.
+priv fn verdict(
+    m: Manifest, s: ManifestStep, p: Progress, good: Vec<u64>, shift: Option<Shift>, done: Vec<Timed>, failed: Vec<Item>, quick: bool, loud: Option<Loudness>,
+) -> str {
+    let name = step_name(s.name)
+    let (all, bad) = (p.total_files, p.failed_files)
+    let live = m.status == "running" && s.status == "running"
+    if bad > 0 {
+        let line = "$bad of $all ${files(all)} failed"
+        if quick && !failed.is_empty() { return "$line right away. $name couldn't start on ${if bad == 1 { "it" } else { "them" }}." }
+        return if live { "$line so far." } else { "$line." }
+    }
+    // Promote checks the whole folder first, so it can fail without touching a file.
+    if s.status == "failed" { return "$name failed before it finished any files. The full log says why." }
+    if all == 0 { return no_files(s) }
+    let lead = if s.status == "cancelled" { "Stopped after ${p.processed_files} of $all ${files(all)}." } else if live { "No failures so far." } else { "No failures." }
+    if shift is .Some(x) { if place(done, x.at) is .Some(at) {
+        return "$lead Files got ${if x.after > x.before { "slower" } else { "faster" }} at $at, from ${span(x.before)} to ${span(x.after)} each."
+    } }
+    if live || s.status == "cancelled" { return lead }
+    if s.name == "promote" { return if all == 1 { "The file is in the library." } else { "${every(all)} are in the library." } }
+    if all == 1 { if good.len() == 1 { return "${verb(s.name)} in ${span(good[0])}, with no problems." } }
+    if s.name == "normalize" { if loud is .Some(l) {
+        let line = if all == 1 { "The file was set to a loudness of ${l.target}." } else { "${every(all)} were set to the same loudness, ${l.target}." }
+        return if l.quietest == l.loudest { "$line Before, ${if all == 1 { "it was" } else { "they were" }} at ${l.quietest}." } else { "$line Before, they ranged from ${l.quietest} to ${l.loudest}." }
+    } }
+    if p.inherited_files == all { return if all == 1 { "An earlier run already did this." } else { "${every(all)} were already done by an earlier run." } }
+    if all == 1 { "${verb(s.name)}, with no problems." } else { "${every(all)} were ${std.text.lower(verb(s.name))}, with no failures." }
+}
+
+priv fn every(n: u64) -> str { if n == 2 { "Both files" } else { "All $n files" } }
+
+priv fn verb(step: str) -> str {
+    match step { "handbrake" => "Encoded", "normalize" => "Normalized", "promote" => "Moved", _ => "Done" }
+}
+
+priv fn reason(f: FileJob) -> str {
+    if f.error is .Some(e) { if !e.is_empty() { return e.clone() } }
+    let after = if between(f.started_at, f.completed_at) is .Some(n) { if n < 1 { " after less than a second" } else { " after ${span(n)}" } } else { "" }
+    if f.exit_code is .Some(c) { "Stopped$after, code $c" } else { "Stopped$after" }
+}
+
+/// Where a change of pace starts: a season if it lines up with one, or else the file.
+priv fn place(done: Vec<Timed>, at: u64) -> Option<str> {
+    // `at` counts only files that succeeded, and a shift is only reported when they all did.
+    if at == 0 || at >= done.len() { return .None }
+    let (here, last) = (season(done[at].name), season(done[at - 1].name))
+    if here is .Some(n) { if here != last { return .Some(if n == 0 { "the specials" } else { "season $n" }) } }
+    .Some(done[at].name.clone())
+}
+
+/// Finds the split that best divides the times into two groups, which is where the squares of the
+/// two averages, weighted by size, add up to the most. Then it asks whether the groups differ enough.
+pub fn change_of_pace(secs: Vec<u64>) -> Option<Shift> {
+    let n = secs.len()
+    if n < STRETCH * 2 { return .None }
+    let total: f64 = 0.0
+    for x in secs { total += x.to_f64() }
+    let (sum, best, at) = (0.0f64, -1.0f64, 0u64)
+    for k in 1..n {
+        sum += secs[k - 1].to_f64()
+        if k < STRETCH || n - k < STRETCH { continue }
+        let gain = sum * sum / k.to_f64() + (total - sum) * (total - sum) / (n - k).to_f64()
+        if gain > best {
+            best = gain
+            at = k
+        }
+    }
+    let (before, after) = (median(secs[0..at]), median(secs[at..n]))
+    if before == 0 || after == 0 { return .None }
+    let ratio = after.to_f64() / before.to_f64()
+    if ratio >= JUMP || ratio <= 1.0 / JUMP { .Some(Shift { at, before, after }) } else { .None }
+}
+
+/// The middle value, which one very slow file can't drag along the way it does an average.
+pub fn median(secs: [u64]) -> u64 {
+    if secs.len() == 0 { return 0 }
+    let v: Vec<u64> = []
+    for x in secs { v.push(x) }
+    v.sort()
+    v[v.len() / 2]
+}
+
+/// Reads a Normalize log for the loudness of each file before it was changed.
+pub fn loudness(log: str) -> Option<Loudness> {
+    let (low, high, target, any) = (0i64, -99i64, -16i64, false)
+    for line in log.lines() {
+        if line.contains("Settings: I=") { if number_after(line, "Settings: I=") is .Some(t) { target = t } }
+        // A surround file has a second line for its stereo mix. One line a file is enough.
+        if !line.contains(" input_i=") || line.contains(" st  input_i=") { continue }
+        if number_after(line, " input_i=") is .Some(x) {
+            low = std.num.min(low, x)
+            high = std.num.max(high, x)
+            any = true
+        }
+    }
+    if any { .Some(Loudness { quietest: low, loudest: high, target }) } else { .None }
+}
+
+/// The number after `key`, rounded.
+priv fn number_after(line: str, key: str) -> Option<i64> {
+    let start = (try { line.find(key)? } catch { std.NotFound { .. } => return .None }) + key.len()
+    let end = start
+    while end < line.len() && line.byte(end) != ' ' { end += 1 }
+    let x = try { std.num.parse_f64(line[start..end].clone())? } catch { std.Malformed { .. } => return .None }
+    if x > -99.0 && x < 99.0 { .Some(std.f64.round(x).to_i64()) } else { .None }
+}
+
+/// "The Simpsons S15E20 The Way We Weren't.mkv" is "S15E20 The Way We Weren't".
+pub fn short_name(path: str) -> str {
+    let name = without_extension(base_name(path))
+    if episode_at(name) is .Some(i) { return "${std.text.upper(name[i..i + 6])}${name[i + 6..name.len()]}" }
+    name
+}
+
+/// The season in a file name, from its "S15E20".
+pub fn season(name: str) -> Option<u64> {
+    let .Some(i) = episode_at(name) else { return .None }
+    .Some((name.byte(i + 1) - '0').to_u64() * 10 + (name.byte(i + 2) - '0').to_u64())
+}
+
+/// Where "S15E20" starts, in either case, if a name has it.
+priv fn episode_at(name: str) -> Option<u64> {
+    if name.len() < 6 { return .None }
+    for i in 0..name.len() - 5 {
+        let (s, e) = (name.byte(i), name.byte(i + 3))
+        if (s != 'S' && s != 's') || (e != 'E' && e != 'e') { continue }
+        let digits = true
+        for k in [1u64, 2, 4, 5] { if name.byte(i + k) < '0' || name.byte(i + k) > '9' { digits = false } }
+        if digits { return .Some(i) }
+    }
+    .None
+}
+
+/// Seconds since 1970, from a manifest's time.
+priv fn seconds(iso: str) -> Option<u64> {
+    let t = try { std.time.parse_rfc3339(iso)? } catch { std.Malformed { .. } => return .None }
+    if t.ns < 0 { .None } else { .Some((t.ns / 1_000_000_000).to_u64()) }
+}
+
+priv fn between(a: Option<str>, b: Option<str>) -> Option<u64> {
+    let .Some(from) = seconds(text_or_empty(a)) else { return .None }
+    let .Some(to) = seconds(text_or_empty(b)) else { return .None }
+    if to < from { .None } else { .Some(to - from) }
+}
+
+priv fn since(iso: str, now: u64) -> u64 {
+    if seconds(iso) is .Some(t) { if now > t { return now - t } }
+    0
+}
+
+/// 107 seconds is "1m 47s". The two biggest units are plenty.
+pub fn span(s: u64) -> str {
+    if s < 60 { return "${s}s" }
+    if s < 3600 { return "${s / 60}m ${s % 60}s" }
+    if s < 86_400 { return "${s / 3600}h ${s % 3600 / 60}m" }
+    "${s / 86_400}d ${s % 86_400 / 3600}h"
+}
+
+/// A guess, so rounder than `span`.
+pub fn about(s: u64) -> str {
+    if s < 60 { return "1m" }
+    if s < 3600 { return "${(s + 30) / 60}m" }
+    if s < 129_600 { return "${(s + 1800) / 3600}h" }
+    let half = (s + 21_600) / 43_200
+    if half % 2 == 0 { "${half / 2} days" } else { "${half / 2}½ days" }
+}

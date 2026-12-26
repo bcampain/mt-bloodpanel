@@ -11,7 +11,6 @@ test "a run that finished with failed files is abnormal, not stable" {
     assert r.verdict() == .Abnormal
     assert r.title == "Show"
     assert r.fact() == "Finished, but 2 of 12 files failed"
-    assert r.failed_files.len() == 1 && r.failed_files[0] == "x.mkv"
     // mt refuses to resume a complete run, so we must not offer it.
     assert r.retry == ""
 }

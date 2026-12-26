@@ -3,16 +3,13 @@
 
 const REFRESH_MS = 3000
 const LOG_MS = 2000
-const LOG_KEEP = 2000 // lines
 
 const $ = id => document.getElementById(id)
-const surface = $('surface'), slot = $('slot'), log = $('log'), retry = $('retry')
+const surface = $('surface'), slot = $('slot'), retry = $('retry')
 let panel = null
 let data = { runs: [], counts: {} }
 let tag = ''
 let tapped = 0, shownRun = ''
-let whole = false // the whole pipeline's log, not just one step's
-let source = '', from = null, logTimer = 0, logSerial = 0
 let last = { height: 0, top: 0, width: 0, slot: 0 }
 
 // ── Times ────────────────────────────────────────────────────────────────────
@@ -30,10 +27,27 @@ function when(iso) {
 function took(run) {
   const end = run.completed_at || (run.status === 'running' ? new Date().toISOString() : '')
   const s = Math.floor((new Date(end) - new Date(run.started_at)) / 1000)
-  if (!(s >= 0)) return ''
+  return s >= 0 ? span(s) : ''
+}
+
+// The same as `span` in runs/report.blood, except that a run's own time doesn't need its seconds.
+function span(s, exact = false) {
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
-  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor(m % 1440 / 60)}h`
+  if (m < 60) return exact ? `${m}m ${s % 60}s` : `${m}m`
+  return m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor(m % 1440 / 60)}h`
+}
+
+const ago = iso => Math.max(0, Math.floor((Date.now() - new Date(iso)) / 1000))
+
+// When something `left` seconds away will be. The further off it is, the rougher the guess.
+function around(left) {
+  const step = left > 6 * 3600 ? 3600e3 : left > 3600 ? 900e3 : 300e3
+  const at = new Date(Math.round((Date.now() + left * 1000) / step) * step), now = new Date()
+  const time = at.toLocaleTimeString('en-US', at.getMinutes() ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' })
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
+  if (days === 0) return time
+  return `${time} ${days === 1 ? 'tomorrow' : `on ${at.toLocaleDateString('en-US', days < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric' })}`}`
 }
 
 // ── Data ─────────────────────────────────────────────────────────────────────
@@ -51,6 +65,8 @@ async function refresh() {
     trouble('')
     // Also after a 304, because "running for" keeps counting.
     if (r.status === 200 || data.runs.some(x => x.status === 'running')) deliver()
+    if (r.status === 200) stale = true
+    readReport()
   } catch (err) {
     trouble(err instanceof TypeError ? 'Lost contact with the server. Still trying.' : err.message)
   }
@@ -107,93 +123,318 @@ function follow() {
       scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' })
     }
     shownRun = run.id
-    whole = false
   }
   document.body.classList.toggle('pale', run.status === 'failed')
   retry.hidden = !run.retry
   if ($('command').textContent !== run.retry) $('command').textContent = run.retry
-  const name = whole || !step ? 'pipeline' : step.name
-  const next = `${encodeURIComponent(run.id)}/${encodeURIComponent(name)}`
-  if (next !== source) open(next, name)
+  const next = step ? `${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : ''
+  if (next === source) return
+  source = next
+  stale = true
+  readReport()
 }
 
-// ── The log ──────────────────────────────────────────────────────────────────
+// ── The lab report ───────────────────────────────────────────────────────────
 
-const NAMES = { handbrake: 'HandBrake', normalize: 'Normalize', promote: 'Promote', pipeline: 'the whole pipeline' }
+const NAMES = { handbrake: 'HandBrake', normalize: 'Normalize', promote: 'Promote', pipeline: 'Whole run' }
 
-function open(next, name) {
-  source = next
-  from = null
+let source = '', stale = false, asking = '', report = null
+const viewed = () => data.runs.find(r => source.startsWith(`${encodeURIComponent(r.id)}/`))
+
+// Asks again only when something changed: another tube, or news from the server.
+async function readReport() {
+  if (!source || document.hidden) return
+  if (!stale) { if (report?.live) tick(); return }
+  if (asking === source) return
+  const mine = asking = source
+  try {
+    const r = await fetch(`api/report/${mine}`, { cache: 'no-store' })
+    // You may have tapped another tube while this one was on its way.
+    if (mine !== source) return
+    // A 404 means the manifest was being written. The next refresh tries again.
+    if (r.ok) {
+      report = await r.json()
+      stale = false
+      showReport()
+    }
+  } catch { /* refresh() already says when the server is away */ } finally {
+    if (asking === mine) asking = ''
+  }
+}
+
+// Makes an element. Text always goes in as text, so a file name can't turn into HTML.
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props)
+  e.append(...kids)
+  return e
+}
+
+function showReport() {
+  const r = report, live = viewed()?.status === 'running'
+  $('lab-title').textContent = live ? 'Lab Report' : 'Lab Results'
+  const card = el('div', { className: 'card' }, el('p', { className: 'lead', textContent: r.verdict.replace(/(\d+[dhm]) (\d+[hms])/g, '$1\u00a0$2') }))
+  if (r.note) card.append(el('p', { className: 'soft', textContent: r.note }))
+  if (r.stats.length) card.append(el('dl', { className: 'stats' }, ...r.stats.map(s =>
+    el('div', {}, el('dt', { textContent: s.label }), el('dd', { textContent: s.value, className: s.bad ? 'bad' : '' })))))
+  if (r.bars.length) card.append(chart(r), el('div', { className: 'ends' }, el('span', { textContent: r.chart_from }), el('span', { textContent: r.chart_note })))
+  const parts = [card]
+  if (r.now) parts.push(el('div', { className: 'card' },
+    el('p', { className: 'soft', textContent: `Now, file ${r.now.place}` }),
+    el('p', { className: 'lead', textContent: r.now.name }),
+    el('div', { className: 'track' }, el('div', { id: 'progress' })),
+    el('p', { className: 'soft', id: 'so-far' })))
+  if (r.live && r.left) parts.push(el('p', { className: 'soft after', id: 'finish' }))
+  if (r.list.length) {
+    parts.push(el('h3', { textContent: r.list_title }), el('ul', {}, ...r.list.map(f =>
+      el('li', { className: f.bad ? 'bad' : '' }, el('div', {}, el('b', { textContent: f.name }), el('p', { className: 'soft', textContent: f.note }))))))
+    if (r.more) parts.push(el('p', { className: 'soft', textContent: `And ${r.more} more` }))
+  }
+  $('report').replaceChildren(...parts)
+  tick()
+}
+
+// The parts that count while nothing else changes.
+function tick() {
+  const r = report, name = NAMES[r.step] ?? r.step
+  $('report-name').textContent = r.live && r.started_at ? `${name}, ${span(ago(r.started_at))} so far` : name
+  if (r.now) {
+    const had = ago(r.now.started_at)
+    // There's no real progress to read, so the bar is a guess, and stops short of claiming it's done.
+    $('progress').style.width = `${r.now.usual ? Math.min(had / r.now.usual, .97) * 100 : 0}%`
+    $('so-far').textContent = `${span(had, true)} so far${r.now.usual ? `, usually ${span(r.now.usual, true)}` : ''}`
+  }
+  if ($('finish')) $('finish').textContent = `${name} should finish around ${around(r.left)}`
+}
+
+function chart(r) {
+  const svg = (tag, attrs) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
+    for (const k in attrs) e.setAttribute(k, attrs[k])
+    return e
+  }
+  const W = Math.max(slot.clientWidth - 32, 200), H = 84
+  // More files than fit get grouped, and a group is as tall as its slowest file.
+  const per = Math.ceil(r.bars.length / Math.floor(W / 2)), bars = []
+  for (let i = 0; i < r.bars.length; i += per) {
+    const g = r.bars.slice(i, i + per)
+    bars.push({ s: Math.max(...g.map(b => b.s)), k: Math.max(...g.map(b => b.k === 1 ? 3 : b.k)) })
+  }
+  const top = Math.max(...bars.map(b => b.s), 1), step = W / bars.length, wide = Math.max(Math.min(step * .82, 40), 1.2)
+  const failed = r.bars.filter(b => b.k === 1).length
+  const out = svg('svg', { id: 'chart', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img',
+    'aria-label': `Time per file for ${r.bars.length} files. ${r.chart_note}.${failed ? ` ${failed} failed.` : ''}` })
+  bars.forEach((b, i) => {
+    // A failed file often took no time at all, so it's marked at full height.
+    const bad = b.k === 3, h = bad ? H : Math.max(b.s / top * H, 2)
+    out.append(svg('rect', { x: (i * step).toFixed(2), y: (H - h).toFixed(2), width: (bad || b.k === 2 ? Math.max(wide, 3) : wide).toFixed(2), height: h.toFixed(2), rx: 1,
+      style: `fill: ${bad ? 'var(--amber)' : b.k === 2 ? '#ff5c70' : '#d3203a'}` }))
+  })
+  if (r.usual) {
+    const y = H - r.usual / top * H
+    out.append(svg('line', { x1: 0, x2: W, y1: y, y2: y, style: 'stroke: currentColor; opacity: .7', 'stroke-dasharray': '3 4' }))
+  }
+  return out
+}
+
+// ── The full log ─────────────────────────────────────────────────────────────
+
+const full = $('full'), log = $('log'), narrow = matchMedia('(max-width: 699px)')
+let logOf = '', from = 0, logTimer = 0, logSerial = 0
+let lines = [] // exactly as they are in the file, for copying
+let group = null
+
+function openLog() {
+  const run = viewed()
+  if (!run) return
+  $('steps').replaceChildren(...[...run.steps.map(s => s.name), 'pipeline'].map(name => {
+    const b = el('button', { type: 'button', className: 'quiet', textContent: NAMES[name] ?? name })
+    b.dataset.log = `${encodeURIComponent(run.id)}/${encodeURIComponent(name)}`
+    return b
+  }))
+  $('find').value = ''
+  $('problems').ariaPressed = 'false'
+  full.showModal()
+  log.focus({ preventScroll: true })
+  pickLog(source)
+}
+
+function pickLog(which) {
+  logOf = which
+  for (const b of $('steps').children) b.ariaPressed = String(b.dataset.log === which)
+  from = 0
+  lines = []
+  group = null
   log.replaceChildren()
-  $('log-name').textContent = `From ${NAMES[name] ?? name}`
-  $('whole').textContent = whole ? 'Back to one step' : 'Whole pipeline'
+  log.dataset.empty = 'Reading the log'
+  log.dataset.none = ''
   clearTimeout(logTimer)
   readLog()
 }
 
 async function readLog() {
-  const mine = ++logSerial, asked = source
-  const run = data.runs.find(r => source.startsWith(`${encodeURIComponent(r.id)}/`))
+  const mine = ++logSerial, run = data.runs.find(r => logOf.startsWith(`${encodeURIComponent(r.id)}/`))
+  const live = run?.status === 'running'
   try {
-    if (!document.hidden) {
-      const r = await fetch(`api/log/${source}${from === null ? '' : `?from=${from}`}`, { cache: 'no-store' })
+    // The server sends up to 256 KB at a time, so a long log takes a few rounds.
+    for (let more = !document.hidden; more;) {
+      const r = await fetch(`api/log/${logOf}?from=${from}`, { cache: 'no-store' })
       const text = r.ok ? await r.text() : ''
-      // You may have picked another log while this one was on its way.
-      if (mine !== logSerial || asked !== source) return
-      if (r.ok) {
-        const next = Number(r.headers.get('X-Log-Next'))
-        if (from !== null && next < from) log.replaceChildren()
-        from = next
-        append(text)
-      }
-      if (!log.childElementCount) log.dataset.empty = run?.status === 'running' ? 'No results yet' : 'This run has no log for that step'
+      // You may have closed this log or picked another while it was on its way.
+      if (mine !== logSerial || !full.open) return
+      if (!r.ok) break
+      const first = from === 0, next = Number(r.headers.get('X-Log-Next'))
+      if (next < from) { pickLog(logOf); return }
+      more = next > from
+      from = next
+      append(text, live && first)
     }
+    if (!lines.length) log.dataset.empty = live ? 'No results yet' : 'This run has no log for that step'
+    about(run, live)
   } catch { /* refresh() already says when the server is away */ }
-  if (mine === logSerial && run?.status === 'running') logTimer = setTimeout(readLog, LOG_MS)
+  if (mine === logSerial && live && full.open) logTimer = setTimeout(readLog, LOG_MS)
 }
 
-function append(text) {
-  if (!text) return
-  const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 24
-  const lines = document.createDocumentFragment()
-  for (const line of text.replace(/\n$/, '').split('\n')) {
-    const div = document.createElement('div')
-    // The date is already at the top of the screen, so show only the time.
-    div.textContent = line.replace(/^\d{4}-\d\d-\d\d /, '') || ' '
-    if (/\[ERROR\]/i.test(line)) div.className = 'bad'
-    else if (/\[WARN\]/i.test(line)) div.className = 'warn'
-    lines.append(div)
-  }
-  log.append(lines)
-  while (log.childElementCount > LOG_KEEP) log.firstChild.remove()
-  // Keep up with new lines, unless you scrolled back to read.
-  if (atEnd) log.scrollTop = log.scrollHeight
+function about(run, live) {
+  const n = lines.length, shown = log.querySelectorAll('.ln:not([hidden])').length
+  const sifted = $('find').value.trim() || $('problems').ariaPressed === 'true'
+  const count = !n ? '' : `${(sifted ? shown : n).toLocaleString('en-US')} ${sifted ? `of ${n.toLocaleString('en-US')} ` : ''}lines`
+  // There's no room for the title beside the buttons on a phone, and the count is what changes.
+  const parts = [(!n || !narrow.matches) && run?.title, live && 'live', count].filter(Boolean).join(', ')
+  $('copy-log').disabled = !n
+  $('full-about').textContent = parts && parts[0].toUpperCase() + parts.slice(1)
 }
+
+// "2026-12-25 21:15:30 [INFO]  [handbrake]   input:  /incoming/…"
+const LINE = /^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d) \[(\w+)\]\s+(?:\[[\w-]+\]\s*)?(.*)$/
+const FILE = /^\[(\d+)\/\d+\] (.+)$/
+
+function append(text, toEnd) {
+  if (!text) return
+  const atEnd = toEnd || (log.childElementCount > 0 && log.scrollTop + log.clientHeight >= log.scrollHeight - 24)
+  const fresh = document.createDocumentFragment()
+  for (const raw of text.replace(/\n$/, '').split('\n')) {
+    lines.push(raw)
+    const [, time = '', level = '', words = raw] = raw.match(LINE) ?? []
+    const file = words.match(FILE)
+    // A file that a resumed run skipped is one line, so it doesn't need a heading.
+    const heading = file && !file[2].endsWith('skipped)')
+    if (heading || !group || (group.file && file) || /^Complete:/.test(words)) {
+      group = { file: heading, box: el('section', { className: 'file' }), start: time, end: null }
+      if (heading) {
+        group.end = el('span')
+        group.box.append(el('header', {}, el('div', { textContent: `${file[1]}. ${file[2]}` }), group.end))
+      }
+      fresh.append(group.box)
+    }
+    const ln = el('div', { className: `ln ${level === 'ERROR' ? 'bad' : level === 'WARN' ? 'warn' : ''}`, hidden: heading }, el('time', { textContent: time }), el('span'))
+    ln.dataset.at = lines.length - 1
+    // The heading line is still there, for searching and copying, but you don't need to read it twice.
+    if (heading) ln.dataset.heading = ''
+    write(ln, words)
+    group.box.append(ln)
+    if (group.end) group.end.textContent = /^✓|^✗|^Skipping/.test(words) ? gap(group.start, time) : group.end.textContent
+  }
+  log.append(fresh)
+  sift()
+  // Keep up with new lines, unless you scrolled back to read.
+  if (atEnd) toTheEnd()
+}
+
+// Files off screen have a guessed height until they're drawn, so getting to the end takes a few goes.
+function toTheEnd(goes = 4) {
+  log.scrollTop = log.scrollHeight
+  if (goes > 1) requestAnimationFrame(() => toTheEnd(goes - 1))
+}
+
+function gap(a, b) {
+  const s = t => t.split(':').reduce((sum, x) => sum * 60 + Number(x), 0)
+  return span((s(b) - s(a) + 86400) % 86400, true)
+}
+
+// On a phone a path or a command can fill the screen, so those start short.
+function write(ln, words, short = narrow.matches) {
+  const at = ln.lastElementChild
+  at.textContent = words
+  if (!short) return
+  const path = words.match(/^((?:input|output|subs):\s+(?:external )?)\/.*(\/[^/]+\/[^/]+)$/)
+  const cmd = words.match(/^cmd: \S*?([^/\s]+) /)
+  if (path) at.textContent = `${path[1]}…${path[2]}`
+  else if (cmd) at.replaceChildren(`cmd: ${cmd[1]} …`, el('button', { type: 'button', textContent: 'Show all' }))
+}
+
+// Shows only what you asked for. A file with a problem keeps all its lines, because the lines
+// around an error are what explain it.
+function sift() {
+  const words = $('find').value.trim().toLowerCase(), only = $('problems').ariaPressed === 'true'
+  for (const box of log.children) {
+    const wanted = !only || box.querySelector('.bad, .warn')
+    let any = false
+    const named = words && box.firstElementChild.tagName === 'HEADER' && box.firstElementChild.textContent.toLowerCase().includes(words)
+    for (const ln of box.querySelectorAll('.ln')) {
+      const hit = wanted && (!words || named || lines[ln.dataset.at].toLowerCase().includes(words))
+      if (hit) any = true
+      ln.hidden = !hit || 'heading' in ln.dataset
+    }
+    box.hidden = !any
+  }
+  if (lines.length) log.dataset.none = [...log.children].some(b => !b.hidden) ? '' : only ? 'No problems in this log' : 'Nothing matches'
+}
+
+function resift() {
+  sift()
+  const run = data.runs.find(r => logOf.startsWith(`${encodeURIComponent(r.id)}/`))
+  about(run, run?.status === 'running')
+}
+
+$('open-log').addEventListener('click', openLog)
+$('close').addEventListener('click', () => full.close())
+// A tap outside the pop-up closes it. The dialog itself is only hit when nothing inside it is.
+full.addEventListener('click', e => {
+  const b = full.getBoundingClientRect()
+  if (e.target === full && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)) full.close()
+})
+full.addEventListener('close', () => { clearTimeout(logTimer); logSerial++; lines = []; log.replaceChildren() })
+$('steps').addEventListener('click', e => { const to = e.target.closest('button')?.dataset.log; if (to && to !== logOf) pickLog(to) })
+$('find').addEventListener('input', resift)
+$('problems').addEventListener('click', e => { e.currentTarget.ariaPressed = String(e.currentTarget.ariaPressed !== 'true'); resift() })
+log.addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return
+  const ln = e.target.closest('.ln')
+  write(ln, lines[ln.dataset.at].match(LINE)?.[3] ?? lines[ln.dataset.at], false)
+})
+// Selecting across several lines copies them as they are in the file, not as they're laid out here.
+log.addEventListener('copy', e => {
+  const picked = getSelection()
+  const hit = [...log.querySelectorAll('.ln')].filter(ln => (!ln.hidden || 'heading' in ln.dataset) && picked.containsNode(ln, true))
+  if (hit.length < 2) return
+  e.clipboardData.setData('text/plain', hit.map(ln => lines[ln.dataset.at]).join('\n'))
+  e.preventDefault()
+})
 
 // ── Buttons ──────────────────────────────────────────────────────────────────
 
 surface.addEventListener('pointerup', () => { tapped = performance.now() }, true)
 
-$('whole').addEventListener('click', () => { whole = !whole; follow() })
-
-$('copy').addEventListener('click', async e => {
-  const text = $('command').textContent, button = e.currentTarget
+async function copy(text, button, idle) {
   let ok = false
   try {
     await navigator.clipboard.writeText(text)
     ok = true
   } catch {
-    // Browsers keep the clipboard API for HTTPS pages. This older way works on plain HTTP.
-    const range = document.createRange()
-    range.selectNodeContents($('command'))
-    getSelection().removeAllRanges()
-    getSelection().addRange(range)
+    // Browsers keep the clipboard API for HTTPS pages. This older way works on plain HTTP. It has to
+    // be inside the pop-up when that's open, because nothing outside it can be selected then.
+    const box = el('textarea', { value: text, readOnly: true, style: 'position: fixed; opacity: 0' })
+    button.after(box)
+    box.select()
     ok = document.execCommand('copy')
-    if (ok) getSelection().removeAllRanges()
+    box.remove()
   }
-  button.textContent = ok ? 'Copied' : 'Selected. Now copy it'
-  setTimeout(() => { button.textContent = 'Copy command' }, 2500)
-})
+  button.textContent = ok ? 'Copied' : "Couldn't copy"
+  setTimeout(() => { button.textContent = idle }, 2500)
+}
+
+$('copy').addEventListener('click', e => copy($('command').textContent, e.currentTarget, 'Copy command'))
+$('copy-log').addEventListener('click', e => copy(lines.join('\n') + '\n', e.currentTarget, 'Copy all'))
 
 // ── Start ────────────────────────────────────────────────────────────────────
 

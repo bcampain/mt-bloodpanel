@@ -11,7 +11,7 @@ pub enum Msg {
     Beat
     /// The browser delivered new data.
     Refreshed
-    /// A tap on a tube, which also picks the log to read.
+    /// A tap on a tube, which also picks the report to read.
     Pick(u64)
     /// A tap on a run in the chart, by its place in the full list.
     Open(u64)
@@ -34,7 +34,7 @@ pub struct Model {
     kind: u64 = 0
     trouble: bool = false
     page: u64 = 0
-    /// How much room the browser needs for the retry card and the log, which are HTML.
+    /// How much room the browser needs for the retry card and the lab report, which are HTML.
     slot: f32 = 0.0
     phase: u64 = 0
     beating: bool = false
@@ -76,8 +76,7 @@ const HEAD_H: f32 = 44.0
 const WORDS_H: f32 = 168.0
 const HEART_H: f32 = 72.0
 const NAMES_H: f32 = 56.0
-const HINT_H: f32 = 44.0
-const FILE_H: f32 = 26.0
+const SLOT_GAP: f32 = 14.0
 const ROW_H: f32 = 68.0
 const ROW_GAP: f32 = 6.0
 const CHART_TOP: f32 = 206.0
@@ -96,7 +95,7 @@ pub fn Model.at(s: Model) -> Option<u64> {
     if s.data.runs.is_empty() { .None } else { .Some(0) }
 }
 
-/// The step whose log is open: your pick, or else the one that needs attention, or else the last.
+/// The step whose report is open: your pick, or else the one that needs attention, or else the last.
 pub fn Model.step(s: Model) -> u64 {
     let .Some(i) = s.at() else { return 0 }
     let n = s.data.runs[i].steps.len()
@@ -120,7 +119,7 @@ fn Model.wants(s: Model, i: u64) -> bool {
 }
 
 /// How many runs a page of the chart holds. Beside the tubes there's room for more, and eleven
-/// make the two columns the same height while a log is open.
+/// make the two columns the same height under a typical report.
 pub fn page_size(width: f32) -> u64 { if width >= WIDE { 11 } else { 8 } }
 
 /// One page of the chart: its runs as places in the full list, and where it is among the rest.
@@ -154,25 +153,16 @@ priv fn tube_height(width: f32) -> f32 { if width >= WIDE { 300.0 } else { 252.0
 /// The width of the run column, which the slot shares.
 pub fn slot_width(width: f32) -> f32 { if width >= WIDE { (width - 96.0 - GAP) * 0.56 } else { width - 48.0 } }
 
-/// The failed files that are named, plus a heading and a line for the rest.
-priv fn failures_height(r: runs.Run) -> f32 {
-    let n = r.failed_files.len()
-    if n == 0 { return 0.0 }
-    let extra: u64 = if r.failures() > n { 1 } else { 0 }
-    44.0 + (n + extra).to_f32() * FILE_H
-}
-
-/// Where the browser puts the retry card and the log.
-pub fn Model.slot_top(s: Model, width: f32) -> f32 {
-    let base = TOP + HEAD_H + WORDS_H + HEART_H + rack_height(tube_height(width)) + NAMES_H + HINT_H
-    if s.at() is .Some(i) { base + failures_height(s.data.runs[i]) } else { base }
+/// Where the browser puts the retry card and the lab report.
+pub fn slot_top(width: f32) -> f32 {
+    TOP + HEAD_H + WORDS_H + HEART_H + rack_height(tube_height(width)) + NAMES_H + SLOT_GAP
 }
 
 /// How tall the whole canvas has to be.
 pub fn Model.height(s: Model, width: f32) -> f32 {
     let g = s.chart_page(width)
     let chart = CHART_TOP + rows_height(g, width) + if g.pages > 1 { PAGER_H } else { 0.0 }
-    let left = s.slot_top(width) + s.slot
+    let left = slot_top(width) + s.slot
     if width >= WIDE { std.num.max<f32>(left, TOP + HEAD_H + chart) + BOTTOM } else { left + 32.0 + chart + BOTTOM }
 }
 
@@ -238,7 +228,7 @@ priv fn screen(s: Model, mut v: ui.View<Msg>) {
     v.col("page", ui.Box { h: .Fill, style: page }) { mut v =>
         header(mut v, s, p)
         let left = slot_width(width)
-        let below = s.slot_top(width) - TOP - HEAD_H + s.slot
+        let below = slot_top(width) - TOP - HEAD_H + s.slot
         if wide {
             v.row("cols", ui.Box { gap: GAP }) { mut v =>
                 v.col("run", ui.Box { w: .Fixed(left) }) { mut v => run(mut v, s, p, left, tube_height(width)) }
@@ -302,10 +292,6 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
     }
     v.canvas("heart", ui.Size { w: width, h: HEART_H }) { mut c, _t => heartbeat(mut c, width, s.phase, live, p) }
     rack(mut v, s, r, width, tube_h, p)
-    v.row("hint", ui.Box { h: .Fixed(HINT_H), align: .Center }) { mut v =>
-        boxed(mut v, "t", fit(hint(r, s.step()), 15.0, width), 15.0, ui.FACE_REGULAR, p.muted, .Fill, 22.0, .Left)
-    }
-    if !r.failed_files.is_empty() { failures(mut v, r, p, width) }
 }
 
 /// When it ran and how long it took. The browser supplies both, in your time zone.
@@ -313,30 +299,6 @@ priv fn timing(r: runs.Run) -> str {
     let line = if r.verdict() == .Running { "Started ${r.when}, running for ${r.took}" } else if r.took.is_empty() { r.when.clone() } else { "${r.when}, ${r.took}" }
     if !r.resumed_from.is_empty() { line.push(if r.inherited > 0 { ". Transfusion, ${r.inherited} kept" } else { ". Transfusion" }) }
     line
-}
-
-/// The line under the tubes, about the one that's picked.
-pub fn hint(r: runs.Run, i: u64) -> str {
-    if i >= r.steps.len() { return "" }
-    let name = runs.step_name(r.steps[i].name)
-    let (done, total, bad) = (r.steps[i].done, r.steps[i].total, r.steps[i].failed)
-    match r.steps[i].status {
-        "running" => if !r.steps[i].current.is_empty() { r.steps[i].current.clone() } else { "$name is running" }
-        "pending" => if r.verdict() == .Running { "$name is waiting for its turn" } else { "$name never started" }
-        "cancelled" => "$name stopped after $done of $total ${runs.files(total)}"
-        _ => if bad > 0 { "$bad of $total ${runs.files(total)} failed in $name" } else if total > 0 { "$name finished $done of $total ${runs.files(total)}" } else { "$name ${r.steps[i].status}" }
-    }
-}
-
-priv fn failures(mut v: ui.View<Msg>, r: runs.Run, p: Palette, width: f32) {
-    v.col("bad", ui.Box { h: .Fixed(failures_height(r)) }) { mut v =>
-        boxed(mut v, "title", "Files to look at", 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 30.0, .Left)
-        for i in 0..r.failed_files.len() {
-            v.row_ix(i, ui.Box { h: .Fixed(FILE_H) }) { mut v => boxed(mut v, "f", fit(r.failed_files[i], 15.0, width), 15.0, ui.FACE_REGULAR, p.soft, .Fill, 22.0, .Left) }
-        }
-        let n = r.failed_files.len()
-        if r.failures() > n { boxed(mut v, "more", "and ${r.failures() - n} more", 15.0, ui.FACE_REGULAR, p.muted, .Fill, 22.0, .Left) }
-    }
 }
 
 const HEART_X: [f32; 21] = [0.0, 0.24, 0.265, 0.29, 0.33, 0.35, 0.38, 0.41, 0.435, 0.51, 0.535, 0.565, 0.69, 0.71, 0.74, 0.77, 0.795, 0.85, 0.9, 0.95, 1.0]
