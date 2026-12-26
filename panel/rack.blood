@@ -1,0 +1,205 @@
+/// The tubes in their stand, seen from the side. Everything is lines and rectangles: Blood's canvas
+/// also has triangles, but its fallback for browsers without a GPU (any page over plain HTTP)
+/// doesn't draw them.
+namespace panel
+
+const TUBE_W: f32 = 70.0
+/// How thick the glass looks: the gap between its outside and the blood.
+const WALL: f32 = 4.0
+/// How far the picked tube is lifted out of the stand.
+const LIFT: f32 = 18.0
+/// Room above a tube's mouth for the cap, and below its foot for the front of the stand.
+const CAP_ROOM: f32 = 36.0
+const FOOT: f32 = 16.0
+/// The gap a full tube leaves under its cap.
+const HEADROOM: f32 = 28.0
+const RAIL: f32 = 18.0
+const CORNER: f32 = 4.0
+const TUBE_GAP: f32 = 12.0
+
+/// Failed files, like the layer of plasma on top of blood that has separated.
+const PLASMA: u32 = 0xe9b949u32
+
+/// The height of the whole stand for tubes `h` tall.
+pub fn rack_height(h: f32) -> f32 { LIFT + CAP_ROOM + h + FOOT }
+
+/// Only a finished step gets a cap. Running, waiting, failed and cancelled ones stay open.
+pub fn capped(st: runs.Step) -> bool { st.status == "complete" }
+
+priv fn mix(a: u32, b: u32, t: f32) -> ui.Color { ui.Color.mix_srgb(rgb(a), rgb(b), ui.clamp01(t)) }
+
+priv fn across(mut c: ui.canvas.Ctx, xa: f32, xb: f32, y: f32, w: f32, ink: ui.Color) {
+    if xb > xa { c.line(ui.canvas.Pt.new(xa, y), ui.canvas.Pt.new(xb, y), ui.canvas.StrokeStyle { width: w, ink }) }
+}
+
+priv fn down(mut c: ui.canvas.Ctx, x: f32, ya: f32, yb: f32, w: f32, ink: ui.Color) {
+    if yb > ya { c.line(ui.canvas.Pt.new(x, ya), ui.canvas.Pt.new(x, yb), ui.canvas.StrokeStyle { width: w, ink }) }
+}
+
+/// A steel bar across the stand, light at the top and dark underneath, with rounded corners.
+priv fn bar(mut c: ui.canvas.Ctx, width: f32, y: f32) {
+    for k in 0..(RAIL * 2.0).to_u64() {
+        let at = k.to_f32() / 2.0
+        let past = std.num.max<f32>(CORNER - at, at + 0.5 - (RAIL - CORNER))
+        let round = if past > 0.0 { CORNER - std.f32.sqrt(std.num.max<f32>(CORNER * CORNER - past * past, 0.0)) } else { 0.0 }
+        let ink = if at < 7.0 { mix(0xe9e4e8u32, 0xb9b0b8u32, at / 7.0) } else { mix(0xb9b0b8u32, 0x7f747eu32, (at - 7.0) / 11.0) }
+        across(mut c, round, width - round, y + at + 0.25, 0.8, ink)
+    }
+}
+
+/// The run's steps as tubes standing in a rack, with their names underneath.
+priv fn rack(mut v: ui.View<Msg>, s: Model, r: runs.Run, width: f32, h: f32, p: Palette) {
+    let n = r.steps.len()
+    if n == 0 { return }
+    let live = r.verdict() == .Running
+    let tall = rack_height(h)
+    let base = tall - RAIL
+    v.stack("rack", ui.Box { h: .Fixed(tall + NAMES_H) }) { mut v =>
+        // The rail and posts go behind the glass, so they show through it and never hide a level.
+        v.canvas_static("back", ui.Size { w: width, h: tall }) { mut c =>
+            let rail = LIFT + CAP_ROOM + h * 0.3
+            for x in [5.0f32, width - 17.0] {
+                for k in 0..12u64 {
+                    let at = k.to_f32() / 11.0
+                    let ink = if at < 0.4 { mix(0x8d828cu32, 0xcfc7ceu32, at / 0.4) } else { mix(0xcfc7ceu32, 0x6d626cu32, (at - 0.4) / 0.6) }
+                    down(mut c, x + k.to_f32() + 0.5, rail + 4.0, base + 4.0, 1.4, ink)
+                }
+            }
+            bar(mut c, width, rail)
+        }
+        v.row("tubes", ui.Box { gap: TUBE_GAP }) { mut v =>
+            for i in 0..n { tube(mut v, r.steps[i], i, s.step() == i, live, h, p) }
+        }
+        v.canvas_static("front", ui.Size { w: width, h: tall }) { mut c => bar(mut c, width, base) }
+        // The buttons go on top, so a tap lands on them and not on the drawing.
+        v.row("buttons", ui.Box { gap: TUBE_GAP }) { mut v =>
+            let clear = ui.Color.clear()
+            for i in 0..n {
+                v.col_ix(i, ui.Box {}) { mut v =>
+                    let label = "${runs.step_name(r.steps[i].name)}, ${tally(r.steps[i], live)}. Read its log"
+                    v.button_box("b", label, .Fill, .Fixed(tall + NAMES_H), v.style(ui.Style { bg: .Some(clear), color: .Some(clear), radius: 14.0 }), .Pick(i))
+                }
+            }
+        }
+    }
+}
+
+/// One step: its tube, its name and its count. The picked one, whose log is open, is lifted.
+priv fn tube(mut v: ui.View<Msg>, st: runs.Step, i: u64, picked: bool, live: bool, h: f32, p: Palette) {
+    v.col_ix(i, ui.Box { align: .Center }) { mut v =>
+        v.decorative()
+        let up = v.spring("up", if picked { LIFT } else { 0.0 }, ui.motion.SETTLE)
+        v.col("art", ui.Box { h: .Fixed(rack_height(h)), align: .Center, pad: ui.Insets { top: LIFT - up } }) { mut v =>
+            v.stack("tube", ui.Box { w: .Fixed(TUBE_W + 14.0), h: .Fixed(CAP_ROOM + h) }) { mut v =>
+                v.col("glass", ui.Box { align: .Center, pad: ui.Insets { top: CAP_ROOM } }) { mut v => glass(mut v, st, h, p) }
+                if capped(st) { cap(mut v) } else { mouth(mut v, p) }
+            }
+        }
+        v.spacer("gap", .Fill, .Fixed(10.0))
+        boxed(mut v, "name", runs.step_name(st.name), 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 23.0, .Center)
+        boxed(mut v, "count", tally(st, live), 15.0, ui.FACE_REGULAR, if picked { p.ink } else { p.muted }, .Fill, 21.0, .Center)
+    }
+}
+
+/// The color of glass edges: light catches them on a dark page, and they darken on a pale one.
+priv fn edge(p: Palette, a: f32) -> ui.Color {
+    if p.ground == PALE.ground { ui.Color.from_rgb(0x8a5f66u32, a) } else { ui.Color.from_rgb(0xffe9e9u32, a) }
+}
+
+/// An open tube's lip: a thicker roll of the same clear glass.
+priv fn mouth(mut v: ui.View<Msg>, p: Palette) {
+    v.col("mouth", ui.Box { align: .Center, pad: ui.Insets { top: CAP_ROOM - 5.0 } }) { mut v =>
+        v.stack("lip", ui.Box { w: .Fixed(TUBE_W + 8.0), h: .Fixed(9.0) }) { mut v =>
+            v.rect("roll", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(edge(p, 0.24)), border_w: 1.0, border: .Some(edge(p, 0.55)), radius: 4.5 }) })
+            v.col("glint", ui.Box { pad: ui.Insets { left: 7.0, right: 26.0, top: 2.0 } }) { mut v =>
+                v.rect("g", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.7)), radius: 1.0 }) })
+            }
+        }
+    }
+}
+
+/// A plain stopper, lit from the left, with a darker band where it grips the glass.
+priv fn cap(mut v: ui.View<Msg>) {
+    v.col("cap", ui.Box { align: .Center }) { mut v =>
+        v.stack("body", ui.Box { w: .Fixed(TUBE_W + 12.0), h: .Fixed(CAP_ROOM + 8.0), style: v.style(ui.Style { radius: 7.0, clip_children: true }) }) { mut v =>
+            v.row("round", ui.Box { h: .Fill }) { mut v =>
+                v.rect("a", ui.Box { w: .Fixed(24.0), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0xb9a19du32), to: rgb(0xfffaf8u32) }) }) })
+                v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0xfffaf8u32), to: rgb(0xa58b87u32) }) }) })
+            }
+            v.col("grip", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.rect("g", ui.Box { h: .Fixed(9.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x4a1a28u32, 0.24)) }) })
+            }
+        }
+    }
+}
+
+/// The glass and what's in it. In a small run every band is a file. A big one gets ten bands, a
+/// tenth each, because 816 lines would just be a grey blur.
+priv fn glass(mut v: ui.View<Msg>, st: runs.Step, h: f32, p: Palette) {
+    let foot = TUBE_W / 2.0
+    let outer = ui.CornerRadii { tl: 0.0, tr: 0.0, bl: foot, br: foot }
+    let inner = ui.CornerRadii { tl: 0.0, tr: 0.0, bl: foot - WALL, br: foot - WALL }
+    let pale = p.ground == PALE.ground
+    v.stack("glass", ui.Box { w: .Fixed(TUBE_W), h: .Fixed(h), style: v.style(ui.Style { radii: .Some(outer), clip_children: true }) }) { mut v =>
+        // Glass dims what's behind it, and bends it out of sight at the edges. Painting the page's own
+        // color over it does that to the rail and leaves the rest of the tube as it was. The edges are
+        // strips and not gradients, because the fallback fades a color to clear through grey.
+        v.canvas_static("clear", ui.Size { w: TUBE_W, h }) { mut c =>
+            down(mut c, foot, 0.0, h, TUBE_W, ui.Color.from_rgb(p.ground, 0.4))
+            for k in 0..14u64 {
+                let x = k.to_f32() + 0.5
+                let hide = ui.Color.from_rgb(p.ground, std.num.min<f32>(0.95, 0.95 * (14.0 - x) / (14.0 - WALL)))
+                down(mut c, x, 0.0, h, 1.0, hide)
+                down(mut c, TUBE_W - x, 0.0, h, 1.0, hide)
+            }
+            down(mut c, foot, 0.0, h, TUBE_W, ui.Color.from_rgb(0xffffffu32, if pale { 0.3 } else { 0.05 }))
+            // The walls themselves, where you look through the most glass.
+            for k in 0..14u64 {
+                let x = k.to_f32() + 0.5
+                let wall = edge(p, 0.28 * (1.0 - x / 14.0))
+                down(mut c, x, 0.0, h, 1.0, wall)
+                down(mut c, TUBE_W - x, 0.0, h, 1.0, wall)
+            }
+        }
+        v.col("inside", ui.Box { h: .Fill, pad: ui.Insets { left: WALL, right: WALL } }) { mut v =>
+            v.stack("bore", ui.Box { h: .Fixed(h - WALL), style: v.style(ui.Style { radii: .Some(inner), clip_children: true }) }) { mut v => fluid(mut v, st, TUBE_W - WALL * 2.0, h - WALL, p) }
+        }
+        v.row("light", ui.Box { h: .Fill, pad: ui.Insets { left: 13.0, top: 18.0, bottom: 38.0 } }) { mut v =>
+            v.rect("a", ui.Box { w: .Fixed(6.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, if pale { 0.6 } else { 0.4 })), radius: 3.0 }) })
+        }
+        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 1.0, border: .Some(edge(p, 0.5)), radii: .Some(outer) }) })
+    }
+}
+
+priv fn fluid(mut v: ui.View<Msg>, st: runs.Step, w: f32, h: f32, p: Palette) {
+    let full = h - HEADROOM
+    let total = std.num.max(st.total, 1).to_f32()
+    let part: f32 = if st.total > 0 { std.num.min<f32>(st.done.to_f32() / total, 1.0) } else if st.status == "complete" { 1.0 } else { 0.0 }
+    // Failures and the file in progress stay visible however many files there are.
+    let bad: f32 = if st.failed > 0 { std.num.clamp<f32>(st.failed.to_f32() / total * full, 6.0, full) } else if st.status == "failed" && st.total == 0 { full } else { 0.0 }
+    let fresh: f32 = if st.status == "running" && st.done < st.total { std.num.max<f32>(full / total, 6.0) } else { 0.0 }
+    let bands: u64 = if st.total == 0 { 1 } else if st.total <= 24 { st.total } else { 10 }
+    // A spring, so a finished file rises into the tube instead of jumping.
+    let level = std.num.clamp<f32>(v.spring("level", std.num.max<f32>(part * full - bad, 0.0), ui.motion.SETTLE), 0.0, full)
+    v.canvas_static("fluid", ui.Size { w, h }) { mut c =>
+        let surface = h - level - bad - fresh
+        let y = surface
+        for (depth, hex) in [(fresh, FRESH), (bad, PLASMA), (level, BLOOD)] {
+            down(mut c, w / 2.0, y, y + depth, w, rgb(hex))
+            y += depth
+        }
+        if surface < h {
+            // Dark towards both sides, so it looks round.
+            for k in 0..14u64 {
+                let t = k.to_f32() / 14.0
+                down(mut c, w - 1.0 - k.to_f32() * 2.0, surface, h, 2.0, ui.Color.from_rgb(0x14040au32, 0.4 * (1.0 - t)))
+                if k < 6u64 { down(mut c, 1.0 + k.to_f32() * 2.0, surface, h, 2.0, ui.Color.from_rgb(0x14040au32, 0.32 * (1.0 - t * 2.3))) }
+            }
+            across(mut c, 0.0, w, surface + 1.25, 2.5, ui.Color.from_rgb(0xffffffu32, 0.4))
+        }
+        for k in 1..bands {
+            let at = h - full * k.to_f32() / bands.to_f32()
+            across(mut c, 0.0, w, at, 1.25, if at > surface { ui.Color.from_rgb(0x2a0b14u32, 0.55) } else { edge(p, 0.26) })
+        }
+    }
+}

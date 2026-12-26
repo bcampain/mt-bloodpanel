@@ -15,7 +15,10 @@ ENV PATH=/opt/blood:$PATH
 WORKDIR /src
 COPY . .
 # A failing test stops the build, so it can never reach the running container.
-RUN blood pkg fetch && blood test && ./build.sh
+# The mount keeps Blood's cache on the server between builds. Without it, any changed file makes
+# Docker start this step over, and Blood compiles its whole standard library and UI again.
+RUN --mount=type=cache,target=/root/.cache/blood \
+    blood pkg fetch && blood test && ./build.sh
 
 FROM debian:trixie-slim
 COPY --from=build /src/dist /app

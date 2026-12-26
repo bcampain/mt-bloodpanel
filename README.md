@@ -4,6 +4,8 @@
 
 A port of mt-dashboard to [Blood](https://github.com/anomalyco/blood), with a new interface drawn by Blood's own UI library. It shows media-tools runs live, with their history and logs. It only reads: it never changes your media or starts a job.
 
+Written mostly by Claude and reviewed by Bryce as a way to learn more about non-GC languages and how they handle ownership.
+
 ## Run it on the server
 
 ```sh
@@ -19,7 +21,8 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 | `runs/` | What a run is, and what we say about it. The server and the screen both use it |
 | `server/store.blood` | Reads the manifests, the logs and the folder counts |
 | `server/main.blood` | The web server and its routes |
-| `panel/view.blood` | The screen: state, messages and drawing |
+| `panel/view.blood` | The screen: state, messages and layout, plus everything drawn except the tubes |
+| `panel/rack.blood` | Draws the tubes and their stand |
 | `panel/exports.blood` | The functions the browser calls |
 | `web/page.js` | Fetches the data, formats times, and shows the log and the retry command |
 | `web/icon.svg` | The app icon. `icon/` draws it as PNGs during the build, using Blood's own SVG and image packages |
@@ -37,6 +40,6 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 ## Good to know
 
 - **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the three additions back.
-- **Heights are added up by hand.** The page scrolls the canvas, so `Model.height` in `panel/view.blood` has to match what's drawn. If you change a height there, use the constants.
+- **Heights are added up by hand.** The page scrolls the canvas, so `Model.height` in `panel/view.blood` has to match what's drawn. If you change a height, use the constants there, or `rack_height` in `panel/rack.blood` for the tubes.
 - **On iPhone and iPad,** open the page in Safari and choose Share, then Add to Home Screen. iOS keeps the icon from that moment, so after changing it, remove the app and add it again.
 - **There's no login.** Keep it on your home network.
