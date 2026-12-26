@@ -17,8 +17,8 @@
     --card: #3d1420; --soft: #dfb3b5; --mark: #f4e3df; --mark-ink: #2a0b14;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box }
   body.pale { background: #f4e3df; color: #2a0b14; --card: #fff8f6; --soft: #74414b; --mark: #4a1a26; --mark-ink: #fbeee9 }
-  main { position: relative; max-width: 1180px; margin: 0 auto }
-  /* The canvas is as tall as its content, so the page scrolls it. page.js sets the height. */
+  /* page.js sets both heights. The page is as tall as its content, and hides the canvas's spare room. */
+  main { position: relative; max-width: 1180px; margin: 0 auto; overflow: clip }
   #surface { position: relative; height: 100dvh; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent }
   #surface:focus { outline: none }
   /* The panel leaves a gap for this. It's HTML so you can select, copy and scroll the text. */

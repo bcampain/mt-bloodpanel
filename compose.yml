@@ -18,3 +18,23 @@ services:
       - /srv/media/incoming:/incoming:ro
       - /srv/media/staging:/staging:ro
       - /srv/media/library:/library:ro
+
+  # https://bloodpanel.campain.me, for Tailscale devices only. Runs when .env says COMPOSE_PROFILES=https.
+  caddy:
+    build: ./caddy
+    image: mt-bloodpanel-caddy:latest
+    container_name: mt-bloodpanel-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    # The server's own network, so it can listen on the Tailscale address alone. If Tailscale is
+    # still starting after a reboot, Caddy stops and Docker tries again.
+    network_mode: host
+    environment:
+      TAILSCALE_IP: "${TAILSCALE_IP:-127.0.0.1}"
+      CF_API_TOKEN: "${CF_API_TOKEN:-}"
+    volumes:
+      # The certificate. Without this, every rebuild would ask for a new one, and there's a weekly limit.
+      - caddy-data:/data
+
+volumes:
+  caddy-data:

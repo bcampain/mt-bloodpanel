@@ -34,6 +34,7 @@ pub fn set_slot(handle: u64, height: f32) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
     s.model.slot = height
+    ui.dispatch(mut s.surface.win, mut s.model, .Refreshed)
     true
 }
 

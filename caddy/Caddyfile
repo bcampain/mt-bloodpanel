@@ -1,0 +1,18 @@
+{
+	# Nothing here changes while it runs, so there's no need for Caddy's control port.
+	admin off
+	# Only 443 is ours. Port 80 may belong to something else on the server.
+	auto_https disable_redirects
+}
+
+bloodpanel.campain.me {
+	# Only Tailscale devices can reach this address. Without it in .env, nothing outside the server can.
+	bind {$TAILSCALE_IP:127.0.0.1}
+	tls {
+		dns cloudflare {$CF_API_TOKEN}
+		# Ask Cloudflare's public DNS, because the server's own may remember an old answer.
+		resolvers 1.1.1.1
+	}
+	encode
+	reverse_proxy 127.0.0.1:8081
+}
