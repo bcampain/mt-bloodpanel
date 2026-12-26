@@ -20,6 +20,7 @@ RUN blood pkg fetch && blood test && ./build.sh
 FROM debian:trixie-slim
 COPY --from=build /src/dist /app
 ENV WEB_DIR=/app/web
+# compose.yml picks the real account. This is the fallback.
 USER nobody
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=5s CMD ["/app/server", "--health"]

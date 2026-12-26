@@ -2,9 +2,7 @@
 
 *Your pipeline's test results are in.*
 
-A port of mt-dashboard to [Blood](https://github.com/anomalyco/blood), with a new interface drawn by Blood's own UI library.
-
-**This is a smoke test.** It shows one screen with sample data and doesn't read your pipeline yet.
+A port of mt-dashboard to [Blood](https://github.com/anomalyco/blood), with a new interface drawn by Blood's own UI library. It shows media-tools runs live, with their history and logs. It only reads: it never changes your media or starts a job.
 
 ## Run it on the server
 
@@ -18,15 +16,25 @@ Open `http://<server>:8081`. The first build downloads the 130 MB compiler.
 
 | Path | What it is |
 |---|---|
+| `runs/` | What a run is, and what we say about it. The server and the screen both use it |
+| `server/store.blood` | Reads the manifests, the logs and the folder counts |
+| `server/main.blood` | The web server and its routes |
 | `panel/view.blood` | The screen: state, messages and drawing |
 | `panel/exports.blood` | The functions the browser calls |
-| `server/main.blood` | The web server |
-| `web/index.html` | The page around the canvas, and the log, which is ordinary HTML |
-| `web/vendor/` | Blood's browser host, copied unchanged from v0.0.23 (MIT) |
+| `web/page.js` | Fetches the data, formats times, and shows the log and the retry command |
+| `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with three small additions marked `BloodPanel:` |
 | `*_tests.blood` | Tests. Run them with `blood test` |
+
+## The API
+
+| Route | Answer |
+|---|---|
+| `GET /api/panel` | Every run, boiled down, plus the folder counts. Has an `ETag`; answers 304 when nothing changed |
+| `GET /api/log/{run}/{step}?from=N` | Whole log lines from byte `N`, or the end of the log without it. `X-Log-Next` says where to go on. The step can be `pipeline` |
+| `GET /api/health` | `ok` |
 
 ## Good to know
 
-- **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, and copy `web/vendor` from the same release.
-- **Heights live in two places.** `web/index.html` sets how tall the canvas is, and `panel/view.blood` fills it. Change them together.
+- **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the three additions back.
+- **Heights are added up by hand.** The page scrolls the canvas, so `Model.height` in `panel/view.blood` has to match what's drawn. If you change a height there, use the constants.
 - **There's no login.** Keep it on your home network.
