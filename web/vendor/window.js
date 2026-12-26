@@ -193,6 +193,8 @@ export async function openWindow(bytes, width, height, reduced) {
 
   return {
     get dead() { return dead },
+    // BloodPanel: lets the page call the panel's own exports, with the same trap handling.
+    call(fn) { return guard(() => fn(e, handle)) },
     edit(now, id, command, anchor, caret, data = '', basis = undefined) {
       const payload = encoder.encode(data)
       if (payload.length > MAX_EDIT_BYTES) return false

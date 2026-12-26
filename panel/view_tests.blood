@@ -1,39 +1,77 @@
 namespace panel
 
-priv fn send(mut s: Model, msg: Msg) {
+priv fn step(name: str, status: str, total: u64, done: u64, failed: u64) -> runs.Step {
+    runs.Step { name: name.clone(), status: status.clone(), total, done, failed }
+}
+
+priv fn a_run(id: str, kind: str, status: str, move steps: Vec<runs.Step>) -> runs.Run {
+    runs.Run { id: id.clone(), title: "Show $id", kind: kind.clone(), status: status.clone(), started_at: "", steps: move steps }
+}
+
+priv fn sample() -> Model {
+    Model { loaded: true, data: runs.Panel { counts: runs.Counts {}, runs: [
+        a_run("3", "tv", "running", [step("handbrake", "running", 816, 143, 0), step("normalize", "pending", 0, 0, 0)]),
+        a_run("2", "movies", "failed", [step("handbrake", "complete", 5, 5, 0), step("normalize", "failed", 5, 5, 5)]),
+        a_run("1", "tv", "complete", [step("handbrake", "complete", 12, 12, 0)]),
+    ] } }
+}
+
+priv fn send(mut s: Model, msg: Msg) -> bool {
     let cmds = ui.Cmds.new<Msg>()
     ui.App.on(mut s, msg, mut cmds)
+    !cmds.is_empty()
 }
 
-test "finishing every file moves through the steps and then stops" {
-    let s = Model {}
-    assert s.current() == 1
-    for _i in 0..6u64 { send(mut s, .NextFile) }
-    assert s.done[1] == 12
-    assert s.current() == 2
-    for _i in 0..12u64 { send(mut s, .NextFile) }
-    assert s.current() == 3
-    send(mut s, .NextFile)
-    assert s.done[2] == 12
+test "it follows the newest run until you open another" {
+    let s = sample()
+    assert s.at() == .Some(0)
+    let _ = send(mut s, .Open(1))
+    assert s.at() == .Some(1)
+    assert s.drained()
+    // A new run pushes the list down. You stay on the run you opened, not on its old place.
+    s.data.runs.insert(0, a_run("4", "tv", "running", []))?
+    assert s.at() == .Some(2)
+    let _ = send(mut s, .Latest)
+    assert s.at() == .Some(0)
 }
 
-test "the heart only beats during a run" {
-    let live = Model {}
-    let cmds = ui.Cmds.new<Msg>()
-    ui.App.on(mut live, Msg.Beat, mut cmds)
-    assert !cmds.is_empty()
-
-    let over = Model { done: [12u64, 12u64, 12u64] }
-    let none = ui.Cmds.new<Msg>()
-    ui.App.on(mut over, Msg.Beat, mut none)
-    assert none.is_empty()
+test "the log that opens is the one that needs attention" {
+    let s = sample()
+    assert s.step() == 0
+    let _ = send(mut s, .Open(1))
+    assert s.step() == 1
+    let _ = send(mut s, .Pick(0))
+    assert s.step() == 0
 }
 
-test "tapping a tube explains that step" {
-    let s = Model {}
-    assert detail(s) == "Normalize has 6 files to go."
-    send(mut s, .Pick(0))
-    assert detail(s) == "HandBrake finished all 12 files."
-    send(mut s, .Pick(2))
-    assert detail(s) == "Promote is waiting for its turn."
+test "the heart beats once per frame, and only for a live run" {
+    let s = sample()
+    assert send(mut s, .Refreshed)
+    // Another refresh must not start a second heartbeat.
+    assert !send(mut s, .Refreshed)
+    assert send(mut s, .Beat)
+    let _ = send(mut s, .Open(2))
+    assert !send(mut s, .Beat)
+}
+
+test "filters narrow the chart" {
+    let s = sample()
+    let _ = send(mut s, .Kind(1))
+    assert s.rows().1 == 2
+    let _ = send(mut s, .Trouble)
+    assert s.rows().1 == 0
+    let _ = send(mut s, .Kind(0))
+    assert s.rows().1 == 1
+}
+
+test "words fit and read well" {
+    assert grouped(1234567) == "1,234,567"
+    assert grouped(12) == "12"
+    assert fit("Short", 17.0, 300.0) == "Short"
+    assert fit("ééééééééééééééééééééé", 17.0, 100.0).len() < 20
+    let s = sample()
+    assert tally(s.data.runs[1].steps[1], false) == "0 of 5"
+    assert tally(s.data.runs[0].steps[1], true) == "Waiting"
+    assert hint(s.data.runs[1], 1) == "5 of 5 files failed in Normalize"
+    assert hint(s.data.runs[0], 1) == "Normalize is waiting for its turn"
 }
