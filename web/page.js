@@ -197,9 +197,9 @@ $('copy').addEventListener('click', async e => {
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
-// Over HTTPS browsers offer the GPU, and Blood would use it. It blends see-through colors
-// differently, so the glass looks greyer. Until that's sorted out, only ?gpu in the address uses it.
-if (!new URLSearchParams(location.search).has('gpu')) Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
+// Over HTTPS browsers offer the GPU, and Blood would use it. In 0.0.23 that's slower for a page like
+// this, doesn't finish drawing on an iPhone or iPad, and makes the glass grey. So hide it.
+Object.defineProperty(navigator, 'gpu', { value: undefined })
 
 // The host starts by itself when it finds #surface, so it gets that id only after it's loaded.
 surface.removeAttribute('id')
