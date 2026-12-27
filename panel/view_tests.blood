@@ -44,14 +44,23 @@ test "the report that opens is the one that needs attention" {
     assert s.step() == 0
 }
 
-test "the heart beats once per frame, and only for a live run" {
+test "the heart beats once per frame, and only while one is on screen" {
     let s = sample()
     assert send(mut s, .Refreshed)
     // Another refresh must not start a second heartbeat.
     assert !send(mut s, .Refreshed)
     assert send(mut s, .Beat)
+    // The running run is still in the chart when you open another.
     let _ = send(mut s, .Open(2))
+    assert send(mut s, .Beat)
+    // A filter that hides it stops the redrawing, and clearing the filter starts it again.
+    let _ = send(mut s, .Kind(2))
     assert !send(mut s, .Beat)
+    assert send(mut s, .Kind(0))
+    // Less motion means none, even with a run going.
+    let quiet = sample()
+    quiet.still = true
+    assert !send(mut quiet, .Refreshed)
 }
 
 test "filters narrow the chart" {
@@ -75,6 +84,14 @@ test "going back to the latest run clears the filters, so the chart shows it" {
     assert s.at() == .Some(0)
     assert s.kind == 0 && !s.trouble && s.page == 0
     assert s.chart_page(390.0).rows == [0, 1, 2]
+}
+
+test "a running row keeps its count when space is short" {
+    let line = "HandBrake, file 410 of 816"
+    assert progress(line, 211.0) == line
+    assert progress(line, 178.0) == "HandBrake, 410 of 816"
+    assert progress(line, 144.0) == "410 of 816"
+    assert progress("Getting ready", 211.0) == "Getting ready"
 }
 
 test "words fit and read well" {
