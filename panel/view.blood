@@ -308,7 +308,7 @@ pub fn headline_size(title: str, width: f32) -> f32 {
 /// The run on screen: the verdict, the plain fact, the heartbeat and the tubes.
 priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) {
     let .Some(at) = s.at() else {
-        let (title, line) = if s.loaded { ("No patients yet", "Pipeline runs appear here once mt has started one.") } else { ("Taking a sample", "Reading your pipeline runs into your Patient Chart.") }
+        let (title, line) = if s.loaded { ("No patients yet", "Pipeline runs appear here once mt has started one.") } else { ("Taking a sample", "Reading your pipeline runs into your patient chart.") }
         // Laid out like a run's headline, so nothing jumps when the run arrives.
         v.col("empty", ui.Box { pad: ui.Insets { top: 14.0 } }) { mut v =>
             boxed(mut v, "title", title, headline_size(title, width), ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
