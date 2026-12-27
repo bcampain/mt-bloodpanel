@@ -51,15 +51,15 @@ const FRESH: u32 = 0xff5c70u32
 
 /// The colors of a screen. A failed run drains the whole panel.
 @derive(Copy)
-struct Palette { ground: u32, card: u32, picked: u32, ink: u32, soft: u32, muted: u32, rim: u32, trace: u32, bad_card: u32, bad_ink: u32, bad_soft: u32 }
+struct Palette { ground: u32, card: u32, picked: u32, ink: u32, soft: u32, muted: u32, rim: u32, trace: u32, pulse: u32, bad_card: u32, bad_ink: u32, bad_soft: u32 }
 
 const WELL: Palette = Palette {
     ground: 0x2a0b14u32, card: 0x351019u32, picked: 0x55202fu32, ink: 0xfbeee9u32, soft: 0xf0cfcfu32, muted: 0xdfb3b5u32
-    rim: 0xb9868cu32, trace: 0x7a2738u32, bad_card: 0xf4e3dfu32, bad_ink: 0x2a0b14u32, bad_soft: 0xa3142bu32
+    rim: 0xb9868cu32, trace: 0x7a2738u32, pulse: FRESH, bad_card: 0xf4e3dfu32, bad_ink: 0x2a0b14u32, bad_soft: 0xa3142bu32
 }
 const PALE: Palette = Palette {
     ground: 0xf4e3dfu32, card: 0xfff8f6u32, picked: 0xffffffu32, ink: 0x2a0b14u32, soft: 0x5a2934u32, muted: 0x74414bu32
-    rim: 0xa98388u32, trace: 0xcfa9abu32, bad_card: 0xe6c5c3u32, bad_ink: 0x2a0b14u32, bad_soft: 0x8c1024u32
+    rim: 0xa98388u32, trace: 0xcfa9abu32, pulse: BLOOD, bad_card: 0xe6c5c3u32, bad_ink: 0x2a0b14u32, bad_soft: 0x8c1024u32
 }
 
 /// Frames in one trip of the heartbeat, and the time between them.
@@ -108,6 +108,16 @@ pub fn Model.step(s: Model) -> u64 {
 
 pub fn Model.live(s: Model) -> bool {
     if s.at() is .Some(i) { s.data.runs[i].verdict() == .Running } else { false }
+}
+
+/// Whether anything on screen has a heartbeat: the run itself, or a running one in the chart.
+/// The chart's length depends on the screen, which isn't known here, so this tries both.
+fn Model.pulsing(s: Model) -> bool {
+    if s.live() { return true }
+    for width in [0.0f32, WIDE] {
+        for i in s.chart_page(width).rows { if s.data.runs[i].verdict() == .Running { return true } }
+    }
+    false
 }
 
 /// Whether a run passes the filters.
@@ -199,8 +209,8 @@ impl ui.App<Msg> for Model {
             }
             .Turn(n) => s.page = n
         }
-        // The heart beats only while a live run is on screen, and so does the redrawing.
-        if s.live() && !s.beating && !s.still {
+        // The screen redraws for every beat, so it only beats while there's one to see.
+        if s.pulsing() && !s.beating && !s.still {
             s.beating = true
             cmds.after(BEAT_EVERY, .Beat)
         }
@@ -294,7 +304,7 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
         boxed(mut v, "fact", r.fact(), 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)
         boxed(mut v, "when", fit(timing(r), 15.0, width), 15.0, ui.FACE_REGULAR, p.muted, .Fill, 24.0, .Left)
     }
-    v.canvas("heart", ui.Size { w: width, h: HEART_H }) { mut c, _t => heartbeat(mut c, width, s.phase, live, p) }
+    v.canvas("heart", ui.Size { w: width, h: HEART_H }) { mut c, _t => heartbeat(mut c, HEART_X, HEART_Y, width, 2.5, s.phase, live, rgb(p.trace), rgb(p.pulse)) }
     rack(mut v, s, r, width, tube_h, p)
 }
 
@@ -310,22 +320,36 @@ pub fn timing(r: runs.Run) -> str {
 const HEART_X: [f32; 21] = [0.0, 0.24, 0.265, 0.29, 0.33, 0.35, 0.38, 0.41, 0.435, 0.51, 0.535, 0.565, 0.69, 0.71, 0.74, 0.77, 0.795, 0.85, 0.9, 0.95, 1.0]
 const HEART_Y: [f32; 21] = [40.0, 40.0, 32.0, 40.0, 40.0, 50.0, 8.0, 62.0, 40.0, 40.0, 31.0, 40.0, 40.0, 50.0, 8.0, 62.0, 40.0, 40.0, 40.0, 40.0, 40.0]
 
-/// A dim trace, with a bright stretch that travels along it while a run is live.
-priv fn heartbeat(mut c: ui.canvas.Ctx, width: f32, phase: u64, live: bool, p: Palette) {
+/// One beat, small enough for a row of the chart.
+const PULSE_X: [f32; 13] = [0.03, 0.26, 0.3, 0.34, 0.41, 0.435, 0.49, 0.54, 0.58, 0.68, 0.72, 0.76, 0.97]
+const PULSE_Y: [f32; 13] = [12.0, 12.0, 9.0, 12.0, 12.0, 16.0, 2.0, 19.0, 12.0, 12.0, 9.0, 12.0, 12.0]
+const PULSE_H: f32 = 22.0
+
+/// A dim trace, with a bright stretch that travels along it while a run is live. Every heartbeat
+/// on screen shares the same `phase`, so they beat together.
+priv fn heartbeat(mut c: ui.canvas.Ctx, xs: [f32], ys: [f32], width: f32, thick: f32, phase: u64, live: bool, dim: ui.Color, bright: ui.Color) {
     let head = phase.to_f32() / BEAT_FRAMES.to_f32() * 1.3
     let tail = head - 0.3
-    for i in 0..20u64 {
-        let (xa, xb) = (HEART_X[i], HEART_X[i + 1u64])
-        let a = ui.canvas.Pt.new(xa * width, HEART_Y[i])
-        let b = ui.canvas.Pt.new(xb * width, HEART_Y[i + 1u64])
-        c.line(a, b, ui.canvas.StrokeStyle { width: 2.5, ink: rgb(p.trace), caps: ui.CAP_ROUND })
+    for i in 0..xs.len() - 1 {
+        let (xa, xb) = (xs[i], xs[i + 1])
+        let a = ui.canvas.Pt.new(xa * width, ys[i])
+        let b = ui.canvas.Pt.new(xb * width, ys[i + 1])
+        c.line(a, b, ui.canvas.StrokeStyle { width: thick, ink: dim, caps: ui.CAP_ROUND })
         if live && head > xa && tail < xb {
             let span = xb - xa
             let s0 = ui.clamp01((tail - xa) / span)
             let s1 = ui.clamp01((head - xa) / span)
-            c.line(a, b, ui.canvas.StrokeStyle { width: 3.2, ink: rgb(FRESH), s0, s1, caps: ui.CAP_ROUND })
+            c.line(a, b, ui.canvas.StrokeStyle { width: thick * 1.28, ink: bright, s0, s1, caps: ui.CAP_ROUND })
         }
     }
+}
+
+/// The small heartbeat that marks a running row, whether or not it's the one you picked. With
+/// less motion it's a still, bright line, so the row is marked all the same.
+priv fn pulse(mut v: ui.View<Msg>, s: Model, width: f32, card: u32, p: Palette) {
+    let bright = rgb(p.pulse)
+    let dim = if s.still { bright } else { ui.Color.mix_srgb(rgb(card), bright, 0.3) }
+    v.canvas("pulse", ui.Size { w: width, h: PULSE_H }) { mut c, _t => heartbeat(mut c, PULSE_X, PULSE_Y, width, 2.0, s.phase, !s.still, dim, bright) }
 }
 
 /// The word or count under a tube.
@@ -423,10 +447,28 @@ priv fn patient(mut v: ui.View<Msg>, s: Model, i: u64, p: Palette, width: f32) {
                     boxed(mut v, "n", fit(r.title, 17.0, room - date - 4.0), 17.0, ui.FACE_SEMIBOLD, ink, .Fill, 24.0, .Left)
                     boxed(mut v, "w", r.when, 15.0, ui.FACE_REGULAR, if bad { ink } else { p.muted }, .Fixed(date), 22.0, .Right)
                 }
-                boxed(mut v, "r", fit(line, 15.0, room), 15.0, ui.FACE_REGULAR, soft, .Fill, 22.0, .Left)
+                // The heartbeat takes what the words leave it.
+                let words = if verdict == .Running { progress(line, room - 52.0) } else { fit(line, 15.0, room) }
+                let beat = if verdict == .Running { std.num.clamp<f32>(room - 8.0 - about_wide(words), 44.0, 76.0) } else { 0.0 }
+                v.row("bottom", ui.Box { align: .Center }) { mut v =>
+                    boxed(mut v, "r", words, 15.0, ui.FACE_REGULAR, soft, .Fill, 22.0, .Left)
+                    if beat > 0.0 { pulse(mut v, s, beat, card, p) }
+                }
             }
         }
     }
+}
+
+/// About how wide a line of 15-point text is. A character is about half as wide as it's tall.
+priv fn about_wide(words: str) -> f32 { words.len().to_f32() * 7.5 }
+
+/// "HandBrake, file 410 of 816", or as much of it as fits. The count is what changes, so it goes last.
+pub fn progress(line: str, width: f32) -> str {
+    if about_wide(line) <= width { return line.clone() }
+    let short = line.replace(", file ", ", ")
+    if about_wide(short) <= width { return short }
+    let count = try { line[line.find(", file ")? + 7..line.len()].clone() } catch { std.NotFound { .. } => line.clone() }
+    fit(count, 15.0, width)
 }
 
 /// "TV, " and so on, for screen readers, which can't see a cap's color.
