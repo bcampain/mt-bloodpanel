@@ -110,6 +110,24 @@ pub fn Store.log_name(s: Store, run_id: str, step: str) -> Option<str> {
     .Some(name.to_owned())
 }
 
+/// The lab report on one step, made fresh from the manifest. A run we don't know has none, so a
+/// request can't reach another file.
+pub fn Store.report(s: Store, run_id: str, step: str, logs: str) -> Option<runs.Report> needs { std.sys.Fs, std.sys.Clock } {
+    if !s.known.contains("$run_id.json") { return .None }
+    let m = try { std.json.decode<runs.Manifest>(std.sys.Fs.read_text("$logs/runs/$run_id.json")?)? } catch {
+        // Caught halfway through a write. The page asks again.
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+        std.json.Bad { .. } => return .None
+    }
+    // Loudness is only in the log.
+    let loud: Option<runs.Loudness> = .None
+    if step == "normalize" { if s.log_name(run_id, step) is .Some(file) {
+        loud = runs.loudness(std.sys.Fs.read_text("$logs/$file") ?? "")
+    } }
+    runs.Report.of(m, step, loud, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
+}
+
 /// Videos anywhere under `dir`, skipping hidden files and folders. A missing folder has none.
 pub fn count_videos(dir: str) -> u64 needs { std.sys.Fs } {
     let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return 0 }

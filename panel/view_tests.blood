@@ -35,7 +35,7 @@ test "it follows the newest run until you open another" {
     assert s.at() == .Some(0)
 }
 
-test "the log that opens is the one that needs attention" {
+test "the report that opens is the one that needs attention" {
     let s = sample()
     assert s.step() == 0
     let _ = send(mut s, .Open(1))
@@ -72,8 +72,15 @@ test "words fit and read well" {
     let s = sample()
     assert tally(s.data.runs[1].steps[1], false) == "0 of 5"
     assert tally(s.data.runs[0].steps[1], true) == "Waiting"
-    assert hint(s.data.runs[1], 1) == "5 of 5 files failed in Normalize"
-    assert hint(s.data.runs[0], 1) == "Normalize is waiting for its turn"
+}
+
+test "the timing of a resumed run fits on a phone" {
+    let r = a_run("1", "tv", "running", [])
+    r.when = "10:52 PM"
+    r.took = "10h 54m"
+    r.resumed_from = "0"
+    assert timing(r) == "Transfused 10:52 PM, running 10h 54m"
+    assert fit(timing(r), 15.0, slot_width(375.0)) == timing(r)
 }
 
 test "only a finished step gets a cap" {

@@ -36,12 +36,13 @@ If the page doesn't load, check that Tailscale is on, and that a firewall on the
 | Path | What it is |
 |---|---|
 | `runs/` | What a run is, and what we say about it. The server and the screen both use it |
+| `runs/report.blood` | The lab report: works out what went wrong, the usual pace and the time left |
 | `server/store.blood` | Reads the manifests, the logs and the folder counts |
 | `server/main.blood` | The web server and its routes |
 | `panel/view.blood` | The screen: state, messages and layout, plus everything drawn except the tubes |
 | `panel/rack.blood` | Draws the tubes and their stand |
 | `panel/exports.blood` | The functions the browser calls |
-| `web/page.js` | Fetches the data, formats times, and shows the log and the retry command |
+| `web/page.js` | Fetches the data, formats times, and shows the lab report, the full log and the retry command |
 | `web/icon.svg` | The app icon. `icon/` draws it as PNGs during the build, using Blood's own SVG and image packages |
 | `caddy/` | The HTTPS proxy: its image and its settings |
 | `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with four small additions marked `BloodPanel:` |
@@ -52,6 +53,7 @@ If the page doesn't load, check that Tailscale is on, and that a firewall on the
 | Route | Answer |
 |---|---|
 | `GET /api/panel` | Every run, boiled down, plus the folder counts. Has an `ETag`; answers 304 when nothing changed |
+| `GET /api/report/{run}/{step}` | The lab report on one step, as sentences and numbers |
 | `GET /api/log/{run}/{step}?from=N` | Whole log lines from byte `N`, or the end of the log without it. `X-Log-Next` says where to go on. The step can be `pipeline` |
 | `GET /api/health` | `ok` |
 

@@ -8,6 +8,7 @@ const HEALTH: u32 = 1
 const ASSET: u32 = 2
 const PANEL: u32 = 3
 const LOG: u32 = 4
+const REPORT: u32 = 5
 
 /// The content type of a file we serve, or `None` for anything else.
 /// This is an allowlist, so a request can never reach another file on the disk.
@@ -46,6 +47,18 @@ fn panel(req: http.Request, shelf: std.sync.Shared<std.sync.Mutex<Store>>) -> ht
     res.with_header("ETag", tag).with_header("Cache-Control", "no-store")
 }
 
+/// `GET /api/report/{run}/{step}`: what the log of that step comes down to.
+fn report(req: http.Request, shelf: std.sync.Shared<std.sync.Mutex<Store>>) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let folders = Folders.from_env()
+    let (run, step) = (req.param(0) ?? "", req.param(1) ?? "")
+    let found = std.sync.Shared.with_mutex(shelf) { mut s =>
+        s.refresh(folders)
+        s.report(run, step, folders.logs)
+    }
+    let .Some(r) = found else { return http.Response.status(404) }
+    http.Response.bytes(200, std.bytes.of_str(std.json.encode(r))).with_content_type("application/json").with_header("Cache-Control", "no-store")
+}
+
 /// `GET /api/log/{run}/{step}?from=N`: whole log lines, and where to ask from next time.
 fn log(req: http.Request, shelf: std.sync.Shared<std.sync.Mutex<Store>>) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
     let folders = Folders.from_env()
@@ -79,6 +92,7 @@ layer Site(shelf: std.sync.Shared<std.sync.Mutex<Store>>): http.App needs { std.
         b.add(.Get, "/api/health", HEALTH)?
         b.add(.Get, "/api/panel", PANEL)?
         b.add(.Get, "/api/log/{run}/{step}", LOG)?
+        b.add(.Get, "/api/report/{run}/{step}", REPORT)?
         b.add(.Get, "/{file}", ASSET)?
     }
 
@@ -89,6 +103,7 @@ layer Site(shelf: std.sync.Shared<std.sync.Mutex<Store>>): http.App needs { std.
             HEALTH => http.Response.text(200, "ok\n")
             PANEL => panel(req, shelf)
             LOG => log(req, shelf)
+            REPORT => report(req, shelf)
             _ => asset(req.param(0) ?? "")
         }
     }

@@ -14,9 +14,9 @@
 <style>
   :root { color-scheme: dark; background: #2a0b14; font: 17px/1.4 -apple-system, system-ui, sans-serif }
   body { margin: 0; min-height: 100vh; min-height: 100dvh; background: #2a0b14; color: #fbeee9;
-    --card: #3d1420; --soft: #dfb3b5; --mark: #f4e3df; --mark-ink: #2a0b14;
+    --ground: #2a0b14; --card: #3d1420; --lift: #55202f; --soft: #dfb3b5; --line: #6b3340; --amber: #e9b949; --amber-ink: #e9b949;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box }
-  body.pale { background: #f4e3df; color: #2a0b14; --card: #fff8f6; --soft: #74414b; --mark: #4a1a26; --mark-ink: #fbeee9 }
+  body.pale { background: #f4e3df; color: #2a0b14; --ground: #f4e3df; --card: #fff8f6; --lift: #ffffff; --soft: #74414b; --line: #cfa9ab; --amber: #d99a1f; --amber-ink: #7d4e00 }
   /* page.js sets both heights. The page is as tall as its content, and hides the canvas's spare room. */
   main { position: relative; max-width: 1180px; margin: 0 auto; overflow: clip }
   #surface { position: relative; height: 100dvh; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent }
@@ -30,18 +30,74 @@
   #retry p { margin: 4px 0 12px; font-size: 15px; color: #f0cfcf }
   #command { display: block; font: 14px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all }
   button.wide { display: block; width: 100%; height: 50px; margin-top: 14px; border: 0; border-radius: 12px; background: #d3203a; color: #fff; font: 600 17px -apple-system, system-ui, sans-serif }
+  button { font: 600 15px -apple-system, system-ui, sans-serif; cursor: pointer }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-  .bar button { min-height: 44px; border: 0; padding: 0; background: none; color: inherit; font: 600 15px -apple-system, system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px }
-  #log-name { margin: 0 0 10px; font-size: 15px; color: var(--soft) }
-  #log { height: 260px; overflow: auto; overscroll-behavior: auto; padding: 14px; border-radius: 14px; background: var(--card); font: 13px/1.55 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; box-sizing: border-box }
-  #log:empty { height: auto }
-  #log:empty::before { content: attr(data-empty); color: var(--soft) }
-  #log .bad, #log .warn { margin: 0 -6px; padding: 0 6px; border-radius: 5px }
-  #log .bad { background: var(--mark); color: var(--mark-ink) }
-  #log .warn { box-shadow: inset 0 0 0 1px var(--soft) }
+  .quiet { min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--card); color: inherit; white-space: nowrap }
+  #open-log { display: flex; align-items: center; gap: 8px }
+  .soft { color: var(--soft) }
+  #report { font-size: 15px; line-height: 21px }
+  #report p { margin: 0 }
+  #report-name { margin: 2px 0 12px; font-size: 15px; line-height: 21px; min-height: 21px }
+  .card { padding: 16px; border-radius: 14px; background: var(--card) }
+  .card + .card { margin-top: 8px; background: var(--lift) }
+  #report .lead { font-size: 17px; line-height: 24px; font-weight: 600; text-wrap: pretty }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px clamp(14px, 4vw, 26px); margin: 14px 0 0; padding: 0 }
+  .stats > div { display: flex; flex-direction: column-reverse }
+  .stats dt { font-size: 13px; line-height: 18px; color: var(--soft) }
+  .stats dd { margin: 0; font-size: 24px; line-height: 30px; font-weight: 600 }
+  .stats .bad { color: var(--amber-ink) }
+  #chart { display: block; width: 100%; height: 84px; margin-top: 16px }
+  .ends { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--soft) }
+  #report h3 { margin: 18px 0 6px; font-size: 17px; line-height: 24px }
+  #report ul { margin: 0; padding: 0; list-style: none }
+  #report li { display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+  #report li.bad::before { content: ""; flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 3px; background: var(--amber) }
+  #report b { font-weight: 600 }
+  #report .after { margin-top: 10px }
+  .track { height: 8px; margin: 10px 0 8px; border-radius: 4px; background: var(--ground); overflow: hidden }
+  .track > div { height: 100%; border-radius: 4px; background: #ff5c70 }
+
+  /* The full log covers the screen on a phone and nearly all of it elsewhere. */
+  html:has(dialog[open]) { overflow: hidden }
+  #full { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; box-sizing: border-box; background: #2a0b14; color: #fbeee9;
+    --ground: #2a0b14; --card: #3d1420; --soft: #dfb3b5; --line: #6b3340;
+    padding: calc(12px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)) }
+  #full[open] { display: flex; flex-direction: column }
+  #full::backdrop { background: rgb(16 3 7 / .72) }
+  #full h2 + p { margin: 0; font-size: 15px; line-height: 21px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #full .bar > div:first-child { flex: 1; min-width: 0 }
+  #copy-log { background: #d3203a; color: #fff }
+  #copy-log:disabled { opacity: .45; cursor: default }
+  #close { width: 44px; padding: 0; font-size: 0 }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px }
+  #steps { display: flex; gap: 5px; flex: 1 0 100%; min-width: 0 }
+  #steps button { flex: 1 1 auto; min-width: 0; padding: 0 4px; font-size: 14px }
+  [aria-pressed=true] { background: #fbeee9 !important; color: #2a0b14 !important }
+  #find { flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid #8a5560; border-radius: 12px; background: var(--ground); color: inherit; font: 16px -apple-system, system-ui, sans-serif }
+  #find::placeholder { color: #c9999d; opacity: 1 }
+  #log { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0 -20px; padding: 0 20px calc(20px + env(safe-area-inset-bottom)); outline-offset: -3px }
+  #log:empty::before { content: attr(data-empty); display: block; padding: 20px 0; border-top: 1px solid var(--line); color: var(--soft) }
+  #log[data-none]:not([data-none=""])::before { content: attr(data-none); display: block; padding: 20px 0; border-top: 1px solid var(--line); color: var(--soft) }
+  .file { padding: 12px 0; border-top: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 150px }
+  .file > header { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; line-height: 21px; font-weight: 600; overflow-wrap: anywhere }
+  .file > header span { flex: none; font-weight: 400; color: var(--soft) }
+  .ln { display: grid; grid-template-columns: 9ch minmax(0, 1fr); gap: 10px; margin-top: 4px; font: 14px/21px ui-monospace, SFMono-Regular, Menlo, monospace }
+  .ln time { color: var(--soft) }
+  .ln span { overflow-wrap: anywhere; white-space: pre-wrap }
+  .ln.bad span, .ln.warn span { padding: 0 6px; margin-left: -6px; border-radius: 5px }
+  .ln.bad span { background: #f4e3df; color: #2a0b14 }
+  .ln.warn span { background: #55202f }
+  .ln button { min-height: 32px; margin-left: 8px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--card); color: inherit; font-size: 14px; user-select: none; -webkit-user-select: none }
+  @media (min-width: 700px) {
+    #report ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px }
+    #full { inset: 24px; width: auto; height: auto; padding: 18px 24px 0; border-radius: 20px; border: 1px solid var(--line) }
+    #steps { flex: none } #steps button { padding: 0 16px; font-size: 15px }
+    #log { margin: 0 -24px; padding: 0 24px 24px }
+    .ln { gap: 16px }
+  }
   #error { position: fixed; z-index: 2; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; padding: 14px 16px; border-radius: 14px; background: #fff8f6; color: #2a0b14; border: 2px solid #d3203a }
   [hidden] { display: none !important }
-  #slot :focus-visible { outline: 3px solid #ff5c70; outline-offset: 2px }
+  #slot :focus-visible, #full :focus-visible { outline: 3px solid #ff5c70; outline-offset: 2px }
 </style>
 </head>
 <body>
@@ -59,12 +115,25 @@
       <button id="copy" class="wide" type="button">Copy command</button>
     </section>
     <section aria-labelledby="lab-title">
-      <div class="bar"><h2 id="lab-title">Lab Results</h2><button id="whole" type="button">Whole pipeline</button></div>
-      <p id="log-name"></p>
-      <div id="log" role="log" aria-live="off" tabindex="0"></div>
+      <div class="bar"><h2 id="lab-title">Lab Results</h2><button id="open-log" class="quiet" type="button"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 1.5h4v4M12.5 1.5L8 6M5.5 12.5h-4v-4M1.5 12.5L6 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Full log</button></div>
+      <p id="report-name" class="soft"></p>
+      <div id="report"></div>
     </section>
   </div>
 </main>
+<dialog id="full" aria-labelledby="full-title">
+  <div class="bar">
+    <div><h2 id="full-title">Full log</h2><p id="full-about"></p></div>
+    <button id="copy-log" class="quiet" type="button">Copy all</button>
+    <button id="close" class="quiet" type="button" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="tools">
+    <div id="steps" role="group" aria-label="Which log"></div>
+    <input id="find" type="search" placeholder="Search the log" aria-label="Search the log" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="problems" class="quiet" type="button" aria-pressed="false">Problems only</button>
+  </div>
+  <div id="log" role="log" aria-live="off" tabindex="0"></div>
+</dialog>
 <p id="error" role="alert" hidden></p>
 <script type="module" src="page.js"></script>
 </body>

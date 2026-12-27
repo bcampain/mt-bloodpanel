@@ -1,0 +1,143 @@
+namespace runs
+
+/// A manifest with one step. `files` is a list of (name, status, seconds).
+priv fn one_step(run: str, step: str, status: str, files: Vec<(str, str, u64)>) -> Manifest {
+    let jobs: Vec<FileJob> = []
+    let (bad, done) = (0u64, 0u64)
+    for f in files {
+        if f.1 == "failed" { bad += 1 }
+        if f.1 != "running" && f.1 != "pending" { done += 1 }
+        let timed = f.1 == "complete" || f.1 == "failed"
+        jobs.push(FileJob {
+            input_path: "/incoming/tv/Show/${f.0}.mkv", status: f.1.clone(), exit_code: .None, error: .None, input_bytes: .None, output_bytes: .None
+            started_at: .Some("2026-01-01T00:00:00Z"), completed_at: if timed { .Some("2026-01-01T0${f.2 / 3600}:${two(f.2 % 3600 / 60)}:${two(f.2 % 60)}Z") } else { .None }
+        })
+    }
+    let p = Progress { total_files: files.len(), processed_files: done, failed_files: bad, files: move jobs }
+    Manifest {
+        run_id: "1", status: run.clone(), completed_at: .None, resumed_from_run_id: .None
+        steps: [ManifestStep { name: step.clone(), status: status.clone(), started_at: .Some("2026-01-01T00:00:00Z"), completed_at: .Some("2026-01-01T02:02:10Z"), file_progress: .Some(p) }]
+    }
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn read(m: Manifest, step: str) -> Report { Report.of(m, step, .None, 1_767_225_730) ?? Report { step: "missing", now: .None } }
+
+test "failures lead the report, with their reason when there is one" {
+    let m = one_step("complete", "handbrake", "failed", [("Show S01E01 A", "complete", 107), ("Show S01E02 B", "failed", 0), ("Show S01E03 C", "complete", 100)])
+    let r = read(m, "handbrake")
+    assert r.verdict == "1 of 3 files failed right away. HandBrake couldn't start on it."
+    assert r.list[0].name == "S01E02 B"
+    assert r.list[0].note == "Stopped after less than a second"
+    assert r.stats[0].bad && r.stats[0].value == "1"
+    assert r.bars.len() == 3 && r.bars[1].k == 1
+    let told = std.json.decode<Manifest>(std.json.encode(m).replace("\"error\":null", "\"error\":\"No title found.\""))?
+    assert read(told, "handbrake").list[0].note == "No title found."
+}
+
+test "a slowdown is named by the season it starts in" {
+    let files: Vec<(str, str, u64)> = []
+    for i in 1..=10u64 { files.push(("Show S12E${two(i)}", "complete", 101)) }
+    for i in 1..=10u64 { files.push(("Show S13E${two(i)}", "complete", 273)) }
+    let r = read(one_step("complete", "handbrake", "complete", files), "handbrake")
+    assert r.verdict == "No failures. Files got slower at season 13, from 1m 41s to 4m 33s each."
+    // Then half the run is "slow", so naming slow files would only be noise.
+    assert r.list.is_empty() && r.usual == 0
+}
+
+test "ordinary ups and downs aren't a change of pace" {
+    let steady: Vec<u64> = []
+    for i in 0..60u64 { steady.push(280 + i * 7 % 40) }
+    // One huge file isn't one either.
+    steady.push(2000)
+    assert change_of_pace(steady) == .None
+    assert change_of_pace([1, 9, 1, 9]) == .None
+}
+
+test "a live step says what's running and how long is left" {
+    let files: Vec<(str, str, u64)> = []
+    for i in 1..=4u64 { files.push(("Show S01E${two(i)}", "complete", 100)) }
+    files.push(("Show S01E05 Now", "running", 0))
+    files.push(("Show S01E06", "pending", 0))
+    let r = read(one_step("running", "handbrake", "running", files), "handbrake")
+    assert r.live
+    assert r.verdict == "No failures so far."
+    let .Some(now) = r.now else { fail std.NotFound {} }
+    assert now.place == 5 && now.name == "S01E05 Now" && now.usual == 100
+    // Two files of 100 seconds, less the 130 the current one has had, which counts as at most one.
+    assert r.left == 100
+    assert r.bars[4] == Bar { s: 130, k: 2 }
+}
+
+test "a waiting step starts when the one before it is done" {
+    let files: Vec<(str, str, u64)> = []
+    for i in 1..=4u64 { files.push(("Show S01E${two(i)}", "complete", 100)) }
+    files.push(("Show S01E05", "failed", 9))
+    files.push(("Show S01E06", "running", 0))
+    files.push(("Show S01E07", "pending", 0))
+    let m = one_step("running", "handbrake", "running", files)
+    for name in ["normalize", "promote"] { m.steps.push(ManifestStep { name: name.clone(), started_at: .None, completed_at: .None, file_progress: .None }) }
+    let next = read(m, "normalize")
+    assert next.starts_in == read(m, "handbrake").left && next.starts_in == 100
+    assert next.note == "6 files to normalize."
+    // Promote waits for a step that hasn't started, so nobody knows how long that takes.
+    let last = read(m, "promote")
+    assert last.verdict == "Waiting for Normalize to finish."
+    assert last.starts_in == 0 && last.note == ""
+}
+
+test "steps that didn't run, and runs without details, still get a sentence" {
+    let m = one_step("running", "handbrake", "running", [("A", "running", 0)])
+    m.steps.push(ManifestStep { name: "normalize", started_at: .None, completed_at: .None, file_progress: .None })
+    assert read(m, "normalize").verdict == "Waiting for HandBrake to finish."
+    m.status = "cancelled"
+    assert read(m, "normalize").verdict == "Normalize never started."
+    assert !Report.of(m, "nope", .None, 0).is_some()
+    let old = std.json.decode<Manifest>("{\"run_id\":\"1\",\"status\":\"complete\",\"steps\":[{\"name\":\"promote\",\"status\":\"complete\"}]}")?
+    assert read(old, "promote").verdict == "Promote finished."
+}
+
+test "a run of one file has no chart, and a promoted one no times" {
+    let r = read(one_step("complete", "handbrake", "complete", [("Her (2013)", "complete", 886)]), "handbrake")
+    assert r.verdict == "Encoded in 14m 46s, with no problems."
+    assert r.bars.is_empty()
+    let p = read(one_step("complete", "promote", "complete", [("A", "complete", 1), ("B", "complete", 1), ("C", "complete", 9)]), "promote")
+    assert p.verdict == "All 3 files are in the library."
+    assert p.bars.is_empty() && p.list.is_empty()
+}
+
+test "a resumed step says what it kept" {
+    let m = one_step("running", "handbrake", "running", [("Show S01E01", "inherited", 0), ("Show S01E02", "inherited", 0), ("Show S01E03", "running", 0), ("Show S01E04", "pending", 0)])
+    if m.steps[0].file_progress is .Some(p) {
+        let q = p.clone()
+        q.inherited_files = 2
+        m.steps[0].file_progress = .Some(move q)
+    }
+    let r = read(m, "handbrake")
+    assert r.note == "2 files kept from the earlier run."
+    assert r.stats[1].value == "2" && r.stats[1].label == "of 4 done"
+    // Nothing has been timed yet, so there's nothing to estimate from.
+    assert r.left == 0 && r.bars.is_empty()
+}
+
+test "sizes add up to one saving" {
+    let m = std.json.decode<Manifest>("{\"run_id\":\"1\",\"status\":\"complete\",\"steps\":[{\"name\":\"handbrake\",\"status\":\"complete\",\"file_progress\":{\"total_files\":2,\"processed_files\":2,\"files\":[{\"input_path\":\"a.mkv\",\"status\":\"complete\",\"input_bytes\":900,\"output_bytes\":300},{\"input_path\":\"b.mkv\",\"status\":\"complete\",\"input_bytes\":100,\"output_bytes\":80}]}}]}")?
+    let r = read(m, "handbrake")
+    assert r.stats[r.stats.len() - 1].value == "62%"
+}
+
+test "the loudness comes from the log, one line a file" {
+    let log = "x Settings: I=-16 TP=-1.5\nx     5.1 input_i=-24.13 input_tp=-5.00\nx     st  input_i=-40.19 input_tp=-7\nx   measure: a.mp4 input_i=-13.75 input_tp=1\nx input_i=-inf y"
+    assert loudness(log) == .Some(Loudness { quietest: -24, loudest: -14, target: -16 })
+    assert loudness("nothing here") == .None
+}
+
+test "names and times read well" {
+    assert short_name("/a/The Simpsons S15E20 The Way We Weren't.mkv") == "S15E20 The Way We Weren't"
+    assert short_name("/a/house.of.cards.2013.s02e01.1080p.mkv") == "S02E01.1080p"
+    assert short_name("/a/Her (2013).norm.mp4") == "Her (2013)"
+    assert season("S15E20 x") == .Some(15) && season("SEVEN") == .None
+    assert span(45) == "45s" && span(107) == "1m 47s" && span(7330) == "2h 2m" && span(237_600) == "2d 18h"
+    assert about(100) == "2m" && about(7300) == "2h" && about(180_000) == "2 days" && about(216_000) == "2½ days"
+}
