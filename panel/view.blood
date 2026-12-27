@@ -281,12 +281,19 @@ priv fn header(mut v: ui.View<Msg>, s: Model, p: Palette) {
     }
 }
 
+/// The biggest size that keeps a headline on one line. A heading font can be a wide one, so this
+/// allows for a character that's 0.6 as wide as it's tall.
+pub fn headline_size(title: str, width: f32) -> f32 {
+    std.num.clamp<f32>(width / (title.len().to_f32() * 0.6), 20.0, 44.0)
+}
+
 /// The run on screen: the verdict, the plain fact, the heartbeat and the tubes.
 priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) {
     let .Some(at) = s.at() else {
         let (title, line) = if s.loaded { ("No patients yet", "Runs appear here once mt has started one.") } else { ("Taking a sample", "Reading your runs") }
-        v.col("empty", ui.Box { pad: ui.Insets { top: 16.0 } }) { mut v =>
-            boxed(mut v, "title", title, 40.0, ui.FACE_BOLD, p.ink, .Fill, 56.0, .Left)
+        // Laid out like a run's headline, so nothing jumps when the run arrives.
+        v.col("empty", ui.Box { pad: ui.Insets { top: 14.0 } }) { mut v =>
+            boxed(mut v, "title", title, headline_size(title, width), ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
             boxed(mut v, "line", line, 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)
         }
         return
@@ -296,9 +303,7 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
     let live = verdict == .Running
     v.col("words", ui.Box { h: .Fixed(WORDS_H), pad: ui.Insets { top: 14.0 } }) { mut v =>
         let title = verdict.headline()
-        // The longest verdict needs a smaller size to stay on one line.
-        let size = std.num.clamp<f32>(width / (title.len().to_f32() * 0.6), 20.0, 44.0)
-        boxed(mut v, "title", title, size, ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
+        boxed(mut v, "title", title, headline_size(title, width), ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
         v.describe_heading()
         boxed(mut v, "show", fit(r.title, 19.0, width), 19.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 28.0, .Left)
         boxed(mut v, "fact", r.fact(), 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)

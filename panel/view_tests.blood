@@ -94,6 +94,13 @@ test "a running row keeps its count when space is short" {
     assert progress("Getting ready", 211.0) == "Getting ready"
 }
 
+test "every headline fits on one line of a phone" {
+    let width = slot_width(375.0)
+    for title in ["Drawing Blood", "Vitals Stable", "Abnormal Results", "Critical Condition", "Left Against Medical Advice", "Taking a sample", "No patients yet"] {
+        assert title.len().to_f32() * 0.6 * headline_size(title, width) <= width + 0.1
+    }
+}
+
 test "words fit and read well" {
     assert grouped(1234567) == "1,234,567"
     assert grouped(12) == "12"
