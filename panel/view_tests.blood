@@ -74,6 +74,15 @@ test "words fit and read well" {
     assert tally(s.data.runs[0].steps[1], true) == "Waiting"
 }
 
+test "the timing of a resumed run fits on a phone" {
+    let r = a_run("1", "tv", "running", [])
+    r.when = "10:52 PM"
+    r.took = "10h 54m"
+    r.resumed_from = "0"
+    assert timing(r) == "Transfused 10:52 PM, running 10h 54m"
+    assert fit(timing(r), 15.0, slot_width(375.0)) == timing(r)
+}
+
 test "only a finished step gets a cap" {
     assert capped(step("handbrake", "complete", 12, 12, 0))
     for status in ["running", "pending", "failed", "cancelled"] { assert !capped(step("handbrake", status, 12, 6, 0)) }

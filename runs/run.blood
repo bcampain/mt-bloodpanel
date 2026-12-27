@@ -24,7 +24,6 @@ pub struct Run {
     pub started_at: str
     pub completed_at: str = ""
     pub steps: Vec<Step>
-    pub inherited: u64 = 0
     pub resumed_from: str = ""
     /// The command that picks this run up again, or "" when `mt` can't resume it.
     pub retry: str = ""
@@ -43,7 +42,6 @@ pub struct Panel { pub counts: Counts, pub runs: Vec<Run> }
 
 pub fn Run.from_manifest(m: Manifest) -> Run {
     let steps: Vec<Step> = []
-    let inherited: u64 = 0
     for name in m.steps_planned {
         let step = Step { name: name.clone(), status: "pending" }
         for s in m.steps {
@@ -53,14 +51,13 @@ pub fn Run.from_manifest(m: Manifest) -> Run {
                 step.total = p.total_files
                 step.done = std.num.min(p.processed_files, p.total_files)
                 step.failed = p.failed_files
-                inherited = std.num.max(inherited, p.inherited_files)
             }
         }
         steps.push(move step)
     }
     Run {
         id: m.run_id.clone(), title: title_of(m), kind: m.kind.clone(), status: m.status.clone()
-        started_at: m.started_at.clone(), completed_at: text_or_empty(m.completed_at), steps, inherited
+        started_at: m.started_at.clone(), completed_at: text_or_empty(m.completed_at), steps
         resumed_from: text_or_empty(m.resumed_from_run_id), retry: retry_command(m)
     }
 }

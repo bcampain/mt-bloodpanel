@@ -181,7 +181,7 @@ function showReport() {
   if (r.now) parts.push(el('div', { className: 'card' },
     el('p', { className: 'soft', textContent: `Now, file ${r.now.place}` }),
     el('p', { className: 'lead', textContent: r.now.name }),
-    el('div', { className: 'track' }, el('div', { id: 'progress' })),
+    ...(r.now.usual ? [el('div', { className: 'track' }, el('div', { id: 'progress' }))] : []),
     el('p', { className: 'soft', id: 'so-far' })))
   if (r.live && r.left) parts.push(el('p', { className: 'soft after', id: 'finish' }))
   if (r.list.length) {
@@ -200,7 +200,7 @@ function tick() {
   if (r.now) {
     const had = ago(r.now.started_at)
     // There's no real progress to read, so the bar is a guess, and stops short of claiming it's done.
-    $('progress').style.width = `${r.now.usual ? Math.min(had / r.now.usual, .97) * 100 : 0}%`
+    if (r.now.usual) $('progress').style.width = `${Math.min(had / r.now.usual, .97) * 100}%`
     $('so-far').textContent = `${span(had, true)} so far${r.now.usual ? `, usually ${span(r.now.usual, true)}` : ''}`
   }
   if ($('finish')) $('finish').textContent = `${name} should finish around ${around(r.left)}`

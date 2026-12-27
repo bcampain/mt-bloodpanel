@@ -294,11 +294,13 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
     rack(mut v, s, r, width, tube_h, p)
 }
 
-/// When it ran and how long it took. The browser supplies both, in your time zone.
-priv fn timing(r: runs.Run) -> str {
-    let line = if r.verdict() == .Running { "Started ${r.when}, running for ${r.took}" } else if r.took.is_empty() { r.when.clone() } else { "${r.when}, ${r.took}" }
-    if !r.resumed_from.is_empty() { line.push(if r.inherited > 0 { ". Transfusion, ${r.inherited} kept" } else { ". Transfusion" }) }
-    line
+/// When it ran and how long it took. The browser supplies both, in your time zone. It has to fit
+/// on one line of a phone, so the lab report says how many files a resumed run kept.
+pub fn timing(r: runs.Run) -> str {
+    let resumed = !r.resumed_from.is_empty()
+    if r.verdict() == .Running { return if resumed { "Transfused ${r.when}, running ${r.took}" } else { "Started ${r.when}, running for ${r.took}" } }
+    let line = if r.took.is_empty() { r.when.clone() } else { "${r.when}, ${r.took}" }
+    if resumed { "$line. Transfusion" } else { line }
 }
 
 const HEART_X: [f32; 21] = [0.0, 0.24, 0.265, 0.29, 0.33, 0.35, 0.38, 0.41, 0.435, 0.51, 0.535, 0.565, 0.69, 0.71, 0.74, 0.77, 0.795, 0.85, 0.9, 0.95, 1.0]

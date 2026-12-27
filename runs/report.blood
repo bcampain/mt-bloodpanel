@@ -112,7 +112,8 @@ priv fn report(m: Manifest, s: ManifestStep, loud: Option<Loudness>, now: u64) -
     let fresh = finished - std.num.min(kept, finished)
     if live { out.stats.push(Stat { value: "$finished", label: "of ${p.total_files} done" }) }
     else if fresh > 0 || kept == 0 { out.stats.push(Stat { value: "$fresh", label: verb(s.name) }) }
-    if kept > 0 { out.stats.push(Stat { value: "$kept", label: "Kept" }) }
+    // A sentence, because on a phone there's no room for a fifth number.
+    if kept > 0 && kept < p.total_files { out.note = "$kept ${files(kept)} kept from the earlier run." }
 
     if live && usual > 0 && s.name != "promote" {
         let rest = p.total_files - std.num.min(p.processed_files, p.total_files)

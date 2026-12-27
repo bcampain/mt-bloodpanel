@@ -90,6 +90,20 @@ test "a run of one file has no chart, and a promoted one no times" {
     assert p.bars.is_empty() && p.list.is_empty()
 }
 
+test "a resumed step says what it kept" {
+    let m = one_step("running", "handbrake", "running", [("Show S01E01", "inherited", 0), ("Show S01E02", "inherited", 0), ("Show S01E03", "running", 0), ("Show S01E04", "pending", 0)])
+    if m.steps[0].file_progress is .Some(p) {
+        let q = p.clone()
+        q.inherited_files = 2
+        m.steps[0].file_progress = .Some(move q)
+    }
+    let r = read(m, "handbrake")
+    assert r.note == "2 files kept from the earlier run."
+    assert r.stats[1].value == "2" && r.stats[1].label == "of 4 done"
+    // Nothing has been timed yet, so there's nothing to estimate from.
+    assert r.left == 0 && r.bars.is_empty()
+}
+
 test "sizes add up to one saving" {
     let m = std.json.decode<Manifest>("{\"run_id\":\"1\",\"status\":\"complete\",\"steps\":[{\"name\":\"handbrake\",\"status\":\"complete\",\"file_progress\":{\"total_files\":2,\"processed_files\":2,\"files\":[{\"input_path\":\"a.mkv\",\"status\":\"complete\",\"input_bytes\":900,\"output_bytes\":300},{\"input_path\":\"b.mkv\",\"status\":\"complete\",\"input_bytes\":100,\"output_bytes\":80}]}}]}")?
     let r = read(m, "handbrake")
