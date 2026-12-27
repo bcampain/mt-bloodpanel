@@ -450,6 +450,13 @@ $('copy-log').addEventListener('click', e => copy(lines.join('\n') + '\n', e.cur
 // this, doesn't finish drawing on an iPhone or iPad, and makes the glass grey. So hide it.
 Object.defineProperty(navigator, 'gpu', { value: undefined })
 
+// The panel draws its text once, so the heading font has to be here first. Without one, or on a
+// slow connection, headings use the device's own font.
+await Promise.race([
+  document.fonts.load('700 22px Heading').catch(() => {}),
+  new Promise(done => setTimeout(done, 1500)),
+])
+
 // The host starts by itself when it finds #surface, so it gets that id only after it's loaded.
 surface.removeAttribute('id')
 const { start } = await import('./host.js')

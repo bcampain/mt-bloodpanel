@@ -9,6 +9,7 @@ const ASSET: u32 = 2
 const PANEL: u32 = 3
 const LOG: u32 = 4
 const REPORT: u32 = 5
+const FONT: u32 = 6
 
 /// The content type of a file we serve, or `None` for anything else.
 /// This is an allowlist, so a request can never reach another file on the disk.
@@ -31,6 +32,15 @@ pub fn asset(name: str) -> http.Response needs { std.sys.Fs, std.sys.Env } {
     let bytes = try { std.sys.Fs.read("$dir/$name")? } catch { std.sys.IoError { .. } => return http.Response.status(404) }
     // `no-cache` lets the browser keep a copy but makes it ask first, so a deploy shows up at once.
     http.Response.bytes(200, move bytes).with_content_type(kind).with_header("Cache-Control", "no-cache")
+}
+
+/// The heading font, if this copy has one. It's yours to supply (see `fonts/README.md`), so it isn't
+/// part of the build, and a 404 only means that headings use the device's own font.
+pub fn heading_font() -> http.Response needs { std.sys.Fs, std.sys.Env } {
+    let dir = std.sys.Env.var("FONTS_DIR") ?? "fonts"
+    let bytes = try { std.sys.Fs.read("$dir/heading.woff2")? } catch { std.sys.IoError { .. } => return http.Response.status(404) }
+    // It rarely changes, so a day in the browser's cache keeps the first screen quick.
+    http.Response.bytes(200, move bytes).with_content_type("font/woff2").with_header("Cache-Control", "max-age=86400")
 }
 
 /// `GET /api/panel`: every run, boiled down. A browser that already has this version gets a 304.
@@ -93,6 +103,7 @@ layer Site(shelf: std.sync.Shared<std.sync.Mutex<Store>>): http.App needs { std.
         b.add(.Get, "/api/panel", PANEL)?
         b.add(.Get, "/api/log/{run}/{step}", LOG)?
         b.add(.Get, "/api/report/{run}/{step}", REPORT)?
+        b.add(.Get, "/fonts/heading.woff2", FONT)?
         b.add(.Get, "/{file}", ASSET)?
     }
 
@@ -104,6 +115,7 @@ layer Site(shelf: std.sync.Shared<std.sync.Mutex<Store>>): http.App needs { std.
             PANEL => panel(req, shelf)
             LOG => log(req, shelf)
             REPORT => report(req, shelf)
+            FONT => heading_font()
             _ => asset(req.param(0) ?? "")
         }
     }

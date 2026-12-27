@@ -26,6 +26,11 @@ test "pages, unknown files and unknown runs get the right answers" {
         for bad in ["/secret.txt", "/surface.wasm", "/..%2fsecret.txt", "/api/log/8/pipeline", "/api/log/7/nope", "/api/log/..%2f7/pipeline", "/api/report/8/promote", "/api/report/7/nope", "/api/report/..%2f7/promote"] {
             assert http.call(.Get, bad).status == 404
         }
+        // The heading font is optional.
+        assert http.call(.Get, "/fonts/heading.woff2").status == 404
+        std.sys.Fs.make_dir_all("fonts")?
+        std.sys.write_text("fonts/heading.woff2", "wOF2")?
+        assert http.call(.Get, "/fonts/heading.woff2").content_type == "font/woff2"
         // A manifest that points outside the log folder still can't: only the file name is used.
         assert http.call(.Get, "/api/log/7/promote").body.len() == 0
         assert http.call(.Get, "/api/panel").status == 200

@@ -9,7 +9,8 @@ const FACES = {
   [FACE.regular]: '400 {s}px system-ui,sans-serif',
   [FACE.medium]: '500 {s}px system-ui,sans-serif',
   [FACE.semibold]: '600 {s}px system-ui,sans-serif',
-  [FACE.bold]: '700 {s}px system-ui,sans-serif',
+  // BloodPanel: bold is only used for headings, so it asks for the heading font first.
+  [FACE.bold]: '700 {s}px Heading,system-ui,sans-serif',
   [FACE.mono]: '400 {s}px ui-monospace,SFMono-Regular,Menlo,monospace',
   [FACE.light]: '300 {s}px system-ui,sans-serif',
   [FACE.tabularMono]: '400 {s}px ui-monospace,SFMono-Regular,Menlo,monospace',

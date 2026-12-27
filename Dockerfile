@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/blood \
 
 FROM debian:trixie-slim
 COPY --from=build /src/dist /app
-ENV WEB_DIR=/app/web
+ENV WEB_DIR=/app/web FONTS_DIR=/app/fonts
 # compose.yml picks the real account. This is the fallback.
 USER nobody
 EXPOSE 8081
