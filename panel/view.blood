@@ -128,9 +128,9 @@ fn Model.wants(s: Model, i: u64) -> bool {
     v == .Abnormal || v == .Critical || v == .Cancelled
 }
 
-/// How many runs a page of the chart holds. Beside the tubes there's room for more, and eleven
-/// make the two columns the same height under a typical report.
-pub fn page_size(width: f32) -> u64 { if width >= WIDE { 11 } else { 8 } }
+/// How many runs a page of the chart holds. Beside the tubes there's room for more, and with ten the
+/// Newer and Older buttons end level with a lab report that has a chart of its files.
+pub fn page_size(width: f32) -> u64 { if width >= WIDE { 10 } else { 8 } }
 
 /// One page of the chart: its runs as places in the full list, and where it is among the rest.
 pub struct Page {

@@ -154,7 +154,7 @@ test "the chart turns its pages and never lands on an empty one" {
     assert s.height(390.0) == tall
     // Turned sideways there are only two pages, so the third becomes the last.
     assert s.chart_page(1000.0).page == 1
-    assert s.chart_page(1000.0).rows[0] == 11
+    assert s.chart_page(1000.0).rows[0] == 10
     // A filter starts again from the newest.
     let _ = send(mut s, .Kind(2))
     assert s.chart_page(390.0).rows == [0, 1, 2]
