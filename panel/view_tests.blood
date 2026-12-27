@@ -64,6 +64,19 @@ test "filters narrow the chart" {
     assert s.chart_page(390.0).all == 1
 }
 
+test "going back to the latest run clears the filters, so the chart shows it" {
+    let s = sample()
+    let _ = send(mut s, .Kind(2))
+    let _ = send(mut s, .Trouble)
+    let _ = send(mut s, .Turn(1))
+    let _ = send(mut s, .Open(1))
+    assert s.chart_page(390.0).rows == [1]
+    let _ = send(mut s, .Latest)
+    assert s.at() == .Some(0)
+    assert s.kind == 0 && !s.trouble && s.page == 0
+    assert s.chart_page(390.0).rows == [0, 1, 2]
+}
+
 test "words fit and read well" {
     assert grouped(1234567) == "1,234,567"
     assert grouped(12) == "12"

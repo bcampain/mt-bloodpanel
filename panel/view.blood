@@ -15,7 +15,7 @@ pub enum Msg {
     Pick(u64)
     /// A tap on a run in the chart, by its place in the full list.
     Open(u64)
-    /// Back to following the newest run.
+    /// Back to following the newest run, with the whole chart in view.
     Latest
     /// A filter: 0 all, 1 TV, 2 movies, 3 clips.
     Kind(u64)
@@ -34,7 +34,7 @@ pub struct Model {
     kind: u64 = 0
     trouble: bool = false
     page: u64 = 0
-    /// How much room the browser needs for the retry card and the lab report, which are HTML.
+    /// How much room the browser needs for the lab report, which is HTML.
     slot: f32 = 0.0
     phase: u64 = 0
     beating: bool = false
@@ -153,7 +153,7 @@ priv fn tube_height(width: f32) -> f32 { if width >= WIDE { 300.0 } else { 252.0
 /// The width of the run column, which the slot shares.
 pub fn slot_width(width: f32) -> f32 { if width >= WIDE { (width - 96.0 - GAP) * 0.56 } else { width - 48.0 } }
 
-/// Where the browser puts the retry card and the lab report.
+/// Where the browser puts the lab report.
 pub fn slot_top(width: f32) -> f32 {
     TOP + HEAD_H + WORDS_H + HEART_H + rack_height(tube_height(width)) + NAMES_H + SLOT_GAP
 }
@@ -184,6 +184,10 @@ impl ui.App<Msg> for Model {
             .Latest => {
                 s.viewing = .None
                 s.picked = .None
+                // Filters could hide the newest run, and then the chart wouldn't show the run on screen.
+                s.kind = 0
+                s.trouble = false
+                s.page = 0
             }
             .Kind(k) => {
                 s.kind = k

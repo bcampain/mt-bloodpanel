@@ -25,15 +25,20 @@
   #slot { position: absolute; left: 24px; padding: 8px 0; box-sizing: border-box }
   @media (min-width: 700px) { #slot { left: 48px } }
   h2 { font-size: 22px; line-height: 28px; margin: 0 }
-  #retry { padding: 18px; margin-bottom: 24px; border-radius: 18px; background: #2a0b14; color: #fbeee9 }
-  body:not(.pale) #retry { background: var(--card) }
-  #retry p { margin: 4px 0 12px; font-size: 15px; color: #f0cfcf }
-  #command { display: block; font: 14px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all }
+  #command { display: block; padding: 14px; border-radius: 12px; background: var(--card); font: 14px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all }
   button.wide { display: block; width: 100%; height: 50px; margin-top: 14px; border: 0; border-radius: 12px; background: #d3203a; color: #fff; font: 600 17px -apple-system, system-ui, sans-serif }
   button { font: 600 15px -apple-system, system-ui, sans-serif; cursor: pointer }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px }
   .quiet { min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--card); color: inherit; white-space: nowrap }
   #open-log { display: flex; align-items: center; gap: 8px }
+  .bar > div:last-child { display: flex; gap: 8px }
+  .bar .red { background: #d3203a; color: #fff }
+  #lab-title { white-space: nowrap }
+  /* With both buttons there, a phone has no room for the icon. */
+  @media (max-width: 699px) {
+    #open-retry:not([hidden]) + #open-log svg { display: none }
+    #open-retry, #open-retry:not([hidden]) + #open-log { padding: 0 10px }
+  }
   .soft { color: var(--soft) }
   #report { font-size: 15px; line-height: 21px }
   #report p { margin: 0 }
@@ -59,16 +64,18 @@
 
   /* The full log covers the screen on a phone and nearly all of it elsewhere. */
   html:has(dialog[open]) { overflow: hidden }
-  #full { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; box-sizing: border-box; background: #2a0b14; color: #fbeee9;
-    --ground: #2a0b14; --card: #3d1420; --soft: #dfb3b5; --line: #6b3340;
+  dialog { --ground: #2a0b14; --card: #3d1420; --soft: #dfb3b5; --line: #6b3340; color: #fbeee9 }
+  dialog::backdrop { background: rgb(16 3 7 / .72) }
+  #retry { width: min(560px, 100vw - 32px); box-sizing: border-box; padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--ground) }
+  #retry p { margin: 8px 0 14px; font-size: 15px; line-height: 21px; color: var(--soft) }
+  #full { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; box-sizing: border-box; background: var(--ground);
     padding: calc(12px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left)) }
   #full[open] { display: flex; flex-direction: column }
-  #full::backdrop { background: rgb(16 3 7 / .72) }
   #full h2 + p { margin: 0; font-size: 15px; line-height: 21px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   #full .bar > div:first-child { flex: 1; min-width: 0 }
   #copy-log { background: #d3203a; color: #fff }
   #copy-log:disabled { opacity: .45; cursor: default }
-  #close { width: 44px; padding: 0; font-size: 0 }
+  .close { width: 44px; padding: 0; font-size: 0 }
   .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px }
   #steps { display: flex; gap: 5px; flex: 1 0 100%; min-width: 0 }
   #steps button { flex: 1 1 auto; min-width: 0; padding: 0 4px; font-size: 14px }
@@ -97,7 +104,7 @@
   }
   #error { position: fixed; z-index: 2; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; padding: 14px 16px; border-radius: 14px; background: #fff8f6; color: #2a0b14; border: 2px solid #d3203a }
   [hidden] { display: none !important }
-  #slot :focus-visible, #full :focus-visible { outline: 3px solid #ff5c70; outline-offset: 2px }
+  #slot :focus-visible, dialog :focus-visible { outline: 3px solid #ff5c70; outline-offset: 2px }
 </style>
 </head>
 <body>
@@ -108,24 +115,27 @@
     <div id="access"></div>
   </div>
   <div id="slot" hidden>
-    <section id="retry" hidden aria-labelledby="retry-title">
-      <h2 id="retry-title">Transfusion Required</h2>
-      <p>Run this on the server, in the media-tools folder, to pick up where it stopped.</p>
-      <code id="command"></code>
-      <button id="copy" class="wide" type="button">Copy command</button>
-    </section>
     <section aria-labelledby="lab-title">
-      <div class="bar"><h2 id="lab-title">Lab Results</h2><button id="open-log" class="quiet" type="button"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 1.5h4v4M12.5 1.5L8 6M5.5 12.5h-4v-4M1.5 12.5L6 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Full log</button></div>
+      <div class="bar"><h2 id="lab-title">Lab Results</h2><div><button id="open-retry" class="quiet red" type="button" aria-haspopup="dialog" hidden>Transfusion</button><button id="open-log" class="quiet" type="button"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 1.5h4v4M12.5 1.5L8 6M5.5 12.5h-4v-4M1.5 12.5L6 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Full log</button></div></div>
       <p id="report-name" class="soft"></p>
       <div id="report"></div>
     </section>
   </div>
 </main>
+<dialog id="retry" aria-labelledby="retry-title">
+  <div class="bar">
+    <h2 id="retry-title">Transfusion Required</h2>
+    <button class="quiet close" type="button" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </div>
+  <p>Run this on the server, in the media-tools folder, to pick up where it stopped.</p>
+  <code id="command"></code>
+  <button id="copy" class="wide" type="button">Copy command</button>
+</dialog>
 <dialog id="full" aria-labelledby="full-title">
   <div class="bar">
     <div><h2 id="full-title">Full log</h2><p id="full-about"></p></div>
     <button id="copy-log" class="quiet" type="button">Copy all</button>
-    <button id="close" class="quiet" type="button" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    <button class="quiet close" type="button" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   </div>
   <div class="tools">
     <div id="steps" role="group" aria-label="Which log"></div>

@@ -5,7 +5,7 @@ const REFRESH_MS = 3000
 const LOG_MS = 2000
 
 const $ = id => document.getElementById(id)
-const surface = $('surface'), slot = $('slot'), retry = $('retry')
+const surface = $('surface'), slot = $('slot')
 let panel = null
 let data = { runs: [], counts: {} }
 let tag = ''
@@ -125,8 +125,7 @@ function follow() {
     shownRun = run.id
   }
   document.body.classList.toggle('pale', run.status === 'failed')
-  retry.hidden = !run.retry
-  if ($('command').textContent !== run.retry) $('command').textContent = run.retry
+  $('open-retry').hidden = !run.retry
   const next = step ? `${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : ''
   if (next === source) return
   source = next
@@ -389,12 +388,19 @@ function resift() {
 }
 
 $('open-log').addEventListener('click', openLog)
-$('close').addEventListener('click', () => full.close())
-// A tap outside the pop-up closes it. The dialog itself is only hit when nothing inside it is.
-full.addEventListener('click', e => {
-  const b = full.getBoundingClientRect()
-  if (e.target === full && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)) full.close()
+$('open-retry').addEventListener('click', () => {
+  // Set only here, so the command can't change under you if a new run starts.
+  $('command').textContent = viewed()?.retry ?? ''
+  $('retry').showModal()
 })
+for (const d of [full, $('retry')]) {
+  d.querySelector('.close').addEventListener('click', () => d.close())
+  // A tap outside closes it. The dialog itself is only hit when nothing inside it is.
+  d.addEventListener('click', e => {
+    const b = d.getBoundingClientRect()
+    if (e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)) d.close()
+  })
+}
 full.addEventListener('close', () => { clearTimeout(logTimer); logSerial++; lines = []; log.replaceChildren() })
 $('steps').addEventListener('click', e => { const to = e.target.closest('button')?.dataset.log; if (to && to !== logOf) pickLog(to) })
 $('find').addEventListener('input', resift)

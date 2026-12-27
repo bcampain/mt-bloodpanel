@@ -28,7 +28,7 @@ pub fn set_panel(handle: u64, json: [u8]) -> bool {
     true
 }
 
-/// Says how much room the retry card and the lab report need under the tubes.
+/// Says how much room the lab report needs under the tubes.
 @export("set_slot")
 pub fn set_slot(handle: u64, height: f32) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
