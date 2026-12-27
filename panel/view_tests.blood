@@ -101,6 +101,16 @@ test "every headline fits on one line of a phone" {
     }
 }
 
+test "a long sentence wraps at its spaces and keeps every word" {
+    let line = "Pipeline runs appear here once mt has started one."
+    for screen in [375.0f32, 393.0] {
+        let lines = wrapped(line, 17.0, slot_width(screen))
+        assert lines.len() == 2
+        assert std.text.join(lines, " ") == line
+    }
+    assert wrapped(line, 17.0, 600.0).len() == 1
+}
+
 test "words fit and read well" {
     assert grouped(1234567) == "1,234,567"
     assert grouped(12) == "12"

@@ -233,6 +233,24 @@ pub fn fit(words: str, size: f32, width: f32) -> str {
     "${words[0..words.floor_char_boundary(room - 1)]}…"
 }
 
+/// Splits a sentence into lines of about `width`, at the spaces. Canvas text never wraps by itself.
+pub fn wrapped(words: str, size: f32, width: f32) -> Vec<str> {
+    let room = std.num.max((width / (size * 0.53)).to_u64(), 4)
+    let lines: Vec<str> = []
+    let line = ""
+    for word in words.split(" ") {
+        if line.is_empty() {
+            line = word.clone()
+        } else if line.len() + 1 + word.len() <= room {
+            line = "$line $word"
+        } else {
+            lines.push(std.mem.replace(mut line, word.clone()))
+        }
+    }
+    lines.push(line)
+    lines
+}
+
 priv fn screen(s: Model, mut v: ui.View<Msg>) {
     let width = v.width()
     let wide = width >= WIDE
@@ -294,7 +312,10 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
         // Laid out like a run's headline, so nothing jumps when the run arrives.
         v.col("empty", ui.Box { pad: ui.Insets { top: 14.0 } }) { mut v =>
             boxed(mut v, "title", title, headline_size(title, width), ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
-            boxed(mut v, "line", line, 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)
+            let lines = wrapped(line, 17.0, width)
+            for i in 0..lines.len() {
+                boxed(mut v, "line$i", lines[i], 17.0, ui.FACE_REGULAR, p.soft, .Fill, 26.0, .Left)
+            }
         }
         return
     }
