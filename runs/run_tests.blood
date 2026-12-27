@@ -22,8 +22,18 @@ test "the retry command survives spaces, apostrophes and dollar signs" {
     let r = parse("""
         {"run_id":"031626090230","status":"cancelled","kind":"tv","target":"/incoming/tv/Black Mirror","steps_planned":["promote"],"steps":[{"name":"promote","status":"cancelled"}]}
         """)?
-    assert r.retry == "docker compose run media-tools mt pipeline '/incoming/tv/Black Mirror' --resume-from 031626090230 --step promote"
+    assert r.retry == "docker compose run --rm media-tools mt pipeline '/incoming/tv/Black Mirror' --resume-from 031626090230 --step promote"
     assert r.fact() == "Cancelled during Promote"
+}
+
+// Whether the container really goes away is Docker's job. Ours is to always ask for it.
+test "every resume command removes its container afterwards" {
+    for status in ["failed", "cancelled"] {
+        let r = parse("""
+            {"run_id":"7","status":"$status","kind":"tv","target":"/incoming/tv/Fallout","steps_planned":["handbrake","normalize"],"steps":[{"name":"handbrake","status":"$status"}]}
+            """)?
+        assert r.retry == "docker compose run --rm media-tools mt pipeline /incoming/tv/Fallout --resume-from 7 --until normalize"
+    }
 }
 
 test "a run of the whole movies folder is named after its only file" {
