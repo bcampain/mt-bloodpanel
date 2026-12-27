@@ -126,6 +126,8 @@ function follow() {
   }
   document.body.classList.toggle('pale', run.status === 'failed')
   $('open-retry').hidden = !run.retry
+  const title = run.status === 'running' ? 'Lab Report' : 'Lab Results'
+  if ($('lab-title').textContent !== title) $('lab-title').textContent = title
   const next = step ? `${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : ''
   if (next === source) return
   source = next
@@ -169,8 +171,7 @@ function el(tag, props = {}, ...kids) {
 }
 
 function showReport() {
-  const r = report, live = viewed()?.status === 'running'
-  $('lab-title').textContent = live ? 'Lab Report' : 'Lab Results'
+  const r = report
   const card = el('div', { className: 'card' }, el('p', { className: 'lead', textContent: r.verdict.replace(/(\d+[dhm]) (\d+[hms])/g, '$1\u00a0$2') }))
   if (r.starts_in) card.append(el('p', { className: 'soft', id: 'start' }))
   if (r.note) card.append(el('p', { className: 'soft', textContent: r.note }))
