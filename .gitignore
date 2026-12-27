@@ -2,3 +2,6 @@
 dist/
 .DS_Store
 .env
+# Fonts can't be shared, so they stay on your own machines.
+fonts/*
+!fonts/README.md

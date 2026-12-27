@@ -273,7 +273,7 @@ priv fn header(mut v: ui.View<Msg>, s: Model, p: Palette) {
                 c.line(ui.canvas.Pt.new(8.0 - half, y), ui.canvas.Pt.new(8.0 + half, y), ui.canvas.StrokeStyle { width: 1.3, ink: rgb(0xe0263fu32) })
             }
         }
-        boxed(mut v, "name", "BloodPanel", 17.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 24.0, .Left)
+        boxed(mut v, "name", "BloodPanel", 17.0, ui.FACE_BOLD, p.ink, .Fill, 24.0, .Left)
         if s.viewing.is_some() {
             let st = v.style(ui.Style { bg: .Some(rgb(p.card)), color: .Some(rgb(p.ink)), corners: .Capsule, font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Center) })
             v.button_box("latest", "Latest run", .Fixed(112.0), .Fixed(38.0), st, .Latest)
@@ -297,7 +297,7 @@ priv fn run(mut v: ui.View<Msg>, s: Model, p: Palette, width: f32, tube_h: f32) 
     v.col("words", ui.Box { h: .Fixed(WORDS_H), pad: ui.Insets { top: 14.0 } }) { mut v =>
         let title = verdict.headline()
         // The longest verdict needs a smaller size to stay on one line.
-        let size = std.num.clamp<f32>(width / (title.len().to_f32() * 0.54), 22.0, 44.0)
+        let size = std.num.clamp<f32>(width / (title.len().to_f32() * 0.6), 20.0, 44.0)
         boxed(mut v, "title", title, size, ui.FACE_BOLD, p.ink, .Fill, 60.0, .Left)
         v.describe_heading()
         boxed(mut v, "show", fit(r.title, 19.0, width), 19.0, ui.FACE_SEMIBOLD, p.ink, .Fill, 28.0, .Left)

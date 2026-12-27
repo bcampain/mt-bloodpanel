@@ -18,6 +18,8 @@ services:
       - /srv/media/incoming:/incoming:ro
       - /srv/media/staging:/staging:ro
       - /srv/media/library:/library:ro
+      # Your own heading font, if you have one. See fonts/README.md.
+      - ./fonts:/app/fonts:ro
 
   # https://bloodpanel.campain.me, for Tailscale devices only. Runs when .env says COMPOSE_PROFILES=https.
   caddy:

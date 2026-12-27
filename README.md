@@ -45,7 +45,8 @@ If the page doesn't load, check that Tailscale is on, and that a firewall on the
 | `web/page.js` | Fetches the data, formats times, and shows the lab report, the full log and the retry command |
 | `web/icon.svg` | The app icon. `icon/` draws it as PNGs during the build, using Blood's own SVG and image packages |
 | `caddy/` | The HTTPS proxy: its image and its settings |
-| `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with four small additions marked `BloodPanel:` |
+| `web/vendor/` | Blood's browser host from v0.0.23 (MIT), with five small additions marked `BloodPanel:` |
+| `fonts/` | An optional heading font of your own, which git ignores. See its README |
 | `*_tests.blood` | Tests. Run them with `blood test` |
 
 ## The API
@@ -59,7 +60,7 @@ If the page doesn't load, check that Tailscale is on, and that a firewall on the
 
 ## Good to know
 
-- **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the four additions back.
+- **The version is pinned.** Blood is pre-alpha. To move up, change the version and checksum in `Dockerfile`, run `blood pkg lock`, copy `web/vendor` from the same release and put the five additions back.
 - **Heights are added up by hand.** The page scrolls the canvas, so `Model.height` in `panel/view.blood` has to match what's drawn. If you change a height, use the constants there, or `rack_height` in `panel/rack.blood` for the tubes.
 - **On iPhone and iPad,** open the page in Safari and choose Share, then Add to Home Screen. iOS keeps the icon from that moment, so after changing it, remove the app and add it again.
 - **It doesn't use the GPU.** Over HTTPS it could, but with Blood 0.0.23 that's slower here, doesn't finish drawing on an iPhone or iPad, and makes the glass grey. `web/page.js` turns it off in one line, so it's easy to try again with a newer version.
