@@ -40,10 +40,10 @@ function span(s, exact = false) {
 
 const ago = iso => Math.max(0, Math.floor((Date.now() - new Date(iso)) / 1000))
 
-// When something `left` seconds away will be. The further off it is, the rougher the guess.
-function around(left) {
+// When something `left` seconds after `from` will be. The further off it is, the rougher the guess.
+function around(left, from) {
   const step = left > 6 * 3600 ? 3600e3 : left > 3600 ? 900e3 : 300e3
-  const at = new Date(Math.round((Date.now() + left * 1000) / step) * step), now = new Date()
+  const at = new Date(Math.round((from + left * 1000) / step) * step), now = new Date()
   const time = at.toLocaleTimeString('en-US', at.getMinutes() ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' })
   const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
   if (days === 0) return time
@@ -153,7 +153,7 @@ async function readReport() {
     if (mine !== source) return
     // A 404 means the manifest was being written. The next refresh tries again.
     if (r.ok) {
-      report = await r.json()
+      report = { ...await r.json(), read: Date.now() }
       stale = false
       showReport()
     }
@@ -173,6 +173,7 @@ function showReport() {
   const r = report, live = viewed()?.status === 'running'
   $('lab-title').textContent = live ? 'Lab Report' : 'Lab Results'
   const card = el('div', { className: 'card' }, el('p', { className: 'lead', textContent: r.verdict.replace(/(\d+[dhm]) (\d+[hms])/g, '$1\u00a0$2') }))
+  if (r.starts_in) card.append(el('p', { className: 'soft', id: 'start' }))
   if (r.note) card.append(el('p', { className: 'soft', textContent: r.note }))
   if (r.stats.length) card.append(el('dl', { className: 'stats' }, ...r.stats.map(s =>
     el('div', {}, el('dt', { textContent: s.label }), el('dd', { textContent: s.value, className: s.bad ? 'bad' : '' })))))
@@ -203,7 +204,8 @@ function tick() {
     if (r.now.usual) $('progress').style.width = `${Math.min(had / r.now.usual, .97) * 100}%`
     $('so-far').textContent = `${span(had, true)} so far${r.now.usual ? `, usually ${span(r.now.usual, true)}` : ''}`
   }
-  if ($('finish')) $('finish').textContent = `${name} should finish around ${around(r.left)}`
+  if ($('start')) $('start').textContent = `Should start around ${around(r.starts_in, r.read)}.`
+  if ($('finish')) $('finish').textContent = `${name} should finish around ${around(r.left, r.read)}`
 }
 
 function chart(r) {

@@ -50,6 +50,8 @@ pub struct Report {
     pub now: Option<Now>
     /// Seconds until this step is done. 0 when we can't tell.
     pub left: u64 = 0
+    /// Seconds until a waiting step can start. 0 when we can't tell.
+    pub starts_in: u64 = 0
 }
 
 /// How loud the files of a Normalize step were before, and what they were set to.
@@ -73,7 +75,7 @@ priv fn report(m: Manifest, s: ManifestStep, loud: Option<Loudness>, now: u64) -
     let live = m.status == "running" && (s.status == "running" || s.status == "pending")
     let out = Report { step: s.name.clone(), live, started_at: text_or_empty(s.started_at), now: .None }
     if s.status == "pending" {
-        waiting(m, s.name, live, mut out)
+        waiting(m, s.name, live, now, mut out)
         return out
     }
     let .Some(p) = s.file_progress else {
@@ -155,19 +157,31 @@ priv fn slow_files(done: Vec<Timed>, usual: u64, mut out: Report) {
     out.more = slow.len() - out.list.len()
 }
 
-priv fn waiting(m: Manifest, step: str, live: bool, mut out: Report) {
+priv fn waiting(m: Manifest, step: str, live: bool, now: u64, mut out: Report) {
     let name = step_name(step)
     if !live {
         out.verdict = "$name never started."
         out.note = if m.status == "cancelled" { "The run was cancelled before it got here." } else { "The run stopped before it got here." }
         return
     }
-    let before = ""
-    for s in m.steps {
-        if s.name == step { break }
-        if s.status == "running" || s.status == "pending" { before = step_name(s.name) }
+    // The step before this one. It might be waiting too, and then there's no telling when it ends.
+    let before: Option<u64> = .None
+    for i in 0..m.steps.len() {
+        if m.steps[i].name == step { break }
+        if m.steps[i].status == "running" || m.steps[i].status == "pending" { before = .Some(i) }
     }
-    out.verdict = if before.is_empty() { "$name is about to start." } else { "Waiting for $before to finish." }
+    let .Some(at) = before else {
+        out.verdict = "$name is about to start."
+        return
+    }
+    out.verdict = "Waiting for ${step_name(m.steps[at].name)} to finish."
+    if m.steps[at].status != "running" { return }
+    out.starts_in = report(m, m.steps[at], .None, now).left
+    if m.steps[at].file_progress is .Some(p) {
+        // A file that failed doesn't get to the next step.
+        let n = p.total_files - std.num.min(p.failed_files, p.total_files)
+        if n > 0 { out.note = "$n ${files(n)} to ${match step { "normalize" => "normalize", "promote" => "move to the library", _ => "do" }}." }
+    }
 }
 
 /// The oldest runs didn't record their files.

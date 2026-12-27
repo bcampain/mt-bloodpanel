@@ -70,6 +70,23 @@ test "a live step says what's running and how long is left" {
     assert r.bars[4] == Bar { s: 130, k: 2 }
 }
 
+test "a waiting step starts when the one before it is done" {
+    let files: Vec<(str, str, u64)> = []
+    for i in 1..=4u64 { files.push(("Show S01E${two(i)}", "complete", 100)) }
+    files.push(("Show S01E05", "failed", 9))
+    files.push(("Show S01E06", "running", 0))
+    files.push(("Show S01E07", "pending", 0))
+    let m = one_step("running", "handbrake", "running", files)
+    for name in ["normalize", "promote"] { m.steps.push(ManifestStep { name: name.clone(), started_at: .None, completed_at: .None, file_progress: .None }) }
+    let next = read(m, "normalize")
+    assert next.starts_in == read(m, "handbrake").left && next.starts_in == 100
+    assert next.note == "6 files to normalize."
+    // Promote waits for a step that hasn't started, so nobody knows how long that takes.
+    let last = read(m, "promote")
+    assert last.verdict == "Waiting for Normalize to finish."
+    assert last.starts_in == 0 && last.note == ""
+}
+
 test "steps that didn't run, and runs without details, still get a sentence" {
     let m = one_step("running", "handbrake", "running", [("A", "running", 0)])
     m.steps.push(ManifestStep { name: "normalize", started_at: .None, completed_at: .None, file_progress: .None })

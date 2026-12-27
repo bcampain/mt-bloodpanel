@@ -41,7 +41,7 @@
   .card { padding: 16px; border-radius: 14px; background: var(--card) }
   .card + .card { margin-top: 8px; background: var(--lift) }
   #report .lead { font-size: 17px; line-height: 24px; font-weight: 600; text-wrap: pretty }
-  .stats { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 14px 0 0; padding: 0 }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px clamp(14px, 4vw, 26px); margin: 14px 0 0; padding: 0 }
   .stats > div { display: flex; flex-direction: column-reverse }
   .stats dt { font-size: 13px; line-height: 18px; color: var(--soft) }
   .stats dd { margin: 0; font-size: 24px; line-height: 30px; font-weight: 600 }
