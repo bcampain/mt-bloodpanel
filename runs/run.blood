@@ -154,10 +154,11 @@ fn without_extension(name: str) -> str {
 }
 
 /// `mt` resumes only failed and cancelled runs (see RunResumeService in media-tools). A run that
-/// skipped steps gets the same `--step` and `--until` again.
+/// skipped steps gets the same `--step` and `--until` again. `--rm` has Docker delete the container
+/// when it stops, however it stops. The logs and videos are in mounted folders, so they stay.
 priv fn retry_command(m: Manifest) -> str {
     if m.status != "failed" && m.status != "cancelled" { return "" }
-    let cmd = "docker compose run media-tools mt pipeline ${shell_quote(m.target)} --resume-from ${shell_quote(m.run_id)}"
+    let cmd = "docker compose run --rm media-tools mt pipeline ${shell_quote(m.target)} --resume-from ${shell_quote(m.run_id)}"
     let n = m.steps_planned.len()
     if n > 0 && m.steps_planned[0] != "handbrake" { cmd.push(" --step ${shell_quote(m.steps_planned[0])}") }
     if n > 0 && m.steps_planned[n - 1] != "promote" { cmd.push(" --until ${shell_quote(m.steps_planned[n - 1])}") }
